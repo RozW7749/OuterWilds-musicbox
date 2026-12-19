@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { PALETTE } from './palette';
-import { createStars, createSkyDome } from './sky';
+import { createStars, createSkyDome, createAurora } from './sky';
 import { createPlanets } from './planets';
 import { createTerrain, createPebbles, groundHeight } from './terrain';
 import { createForest } from './forest';
@@ -15,6 +15,7 @@ import { createRadio } from './radio';
 import { createNature } from './nature';
 import { createScrapDecor, createCabinScrap, createPlanetMobile } from './scrap';
 import { createHologram, type HoloState } from './hologram';
+import { postFx } from './stage';
 import { CameraRig, type View, type ViewId } from './rig';
 
 export type { ViewId } from './rig';
@@ -100,7 +101,7 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
   const stars = createStars(pixelRatio);
   const planets = createPlanets();
   const skyGroup = new THREE.Group();
-  skyGroup.add(stars.points, planets.group);
+  skyGroup.add(stars.points, planets.group, createAurora());
   scene.add(skyGroup);
 
   // 全息面板：升在收音机发射器上方，面朝播放机位
@@ -235,6 +236,8 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
   const camParam = params.get('cam')?.split(',').map(Number);
   const debugCam = camParam && camParam.length === 6 && camParam.every(Number.isFinite) ? camParam : null;
   const hoverK = new Map<number, number>();
+  const lampW = cabin.group.localToWorld(new THREE.Vector3(-0.6, 3.3, 4.65));
+  const holoW = new THREE.Vector3();
   return {
     update(time, delta) {
       campfire.update(time);
@@ -274,6 +277,17 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
         skyGroup.rotation.y = THREE.MathUtils.degToRad(scrollCur);
       }
       planets.update(time, camera, skyGroup);
+      // —— 后期特效的输入 ——
+      const flick = 1 + 0.09 * Math.sin(time * 11.3) * Math.sin(time * 4.1) + 0.05 * Math.sin(time * 23.7);
+      postFx.fire.set(0, 1.1, 0, 2.6 * flick);
+      postFx.lamp.set(lampW.x, lampW.y, lampW.z, 1.6);
+      const inMain = rig.view === 'main';
+      holoW.copy(holo.group.position).y += 0.9 * holo.group.scale.x;
+      postFx.holo.set(holoW.x, holoW.y, holoW.z, inPlayer ? 1.4 : inMain ? 0.35 : 0);
+      planets.planets[0].group.getWorldPosition(postFx.rayWorld);
+      postFx.rayStrength = THREE.MathUtils.lerp(postFx.rayStrength, inMain ? 2.2 : rig.view === 'playlist' ? 0.5 : 0, Math.min(1, delta * 3));
+      postFx.focus = camera.position.length() > 0 ? Math.hypot(camera.position.x, camera.position.y - 1, camera.position.z) : 10;
+      postFx.dof = THREE.MathUtils.lerp(postFx.dof, inMain ? 1 : 0, Math.min(1, delta * 4));
     },
     setPlaying: (p) => { playing = p || forcePlay; },
     setPlayer: holo.setState,

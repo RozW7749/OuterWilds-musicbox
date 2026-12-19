@@ -106,3 +106,54 @@ export function createSkyDome(): THREE.Mesh {
   dome.frustumCulled = false;
   return dome;
 }
+
+/**
+ * 极光：天窗方向（方位 −70°…+40°、仰角约 6°…42°）一幅缓慢飘动的光幕。
+ * 着色器圆柱面片：折叠的帘子（下沿清晰、向上渐隐）+ 不规则的竖直光丝 + 翠绿到紫的渐变。加性混合、很淡。
+ */
+export function createAurora(): THREE.Mesh {
+  const R = 900;
+  const lo = Math.tan(THREE.MathUtils.degToRad(6));
+  const hi = Math.tan(THREE.MathUtils.degToRad(42));
+  const geo = new THREE.CylinderGeometry(R, R, R * (hi - lo), 200, 1, true, Math.PI - THREE.MathUtils.degToRad(40), THREE.MathUtils.degToRad(110));
+  geo.translate(0, (R * (hi + lo)) / 2, 0);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 } },
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.BackSide, fog: false,
+    vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime; varying vec2 vUv;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+      float fbm(vec2 p) { return noise(p) * 0.55 + noise(p * 2.03) * 0.3 + noise(p * 4.1) * 0.15; }
+      // 一层光幕：phase 决定位置与折叠
+      float layer(float x, float y, float phase, float t) {
+        float fold = fbm(vec2(x * 2.4 + phase, t * 0.03)) * 2.0 - 1.0;       // 缓慢的折叠
+        float xx = x + fold * 0.09;
+        float base = 0.14 + fbm(vec2(xx * 3.0 + phase * 3.0, t * 0.02)) * 0.3;
+        float h = y - base;
+        float curtain = smoothstep(0.0, 0.05, h) * exp(-h * 3.0);
+        float streak = pow(fbm(vec2(xx * 60.0 + phase * 9.0, h * 1.8 - t * 0.06)), 2.2) * 2.6;  // 不规则光丝
+        float soft = 0.35 + 0.65 * fbm(vec2(xx * 7.0, t * 0.05 + phase));
+        return curtain * (0.25 + streak) * soft;
+      }
+      void main() {
+        float x = vUv.x, y = vUv.y;
+        float ends = smoothstep(0.0, 0.22, x) * smoothstep(1.0, 0.7, x);
+        float a1 = layer(x, y, 0.0, uTime), a2 = layer(x, y - 0.06, 3.7, uTime * 0.8) * 0.6;
+        float v = (a1 + a2) * ends * (0.7 + 0.3 * sin(uTime * 0.3 + x * 4.0));
+        float hgt = smoothstep(0.1, 0.8, y);
+        vec3 col = mix(vec3(0.1, 1.0, 0.5), vec3(0.45, 0.28, 1.0), hgt);
+        col = mix(col, vec3(0.1, 0.85, 0.95), 0.3 * fbm(vec2(x * 5.0, y * 3.0 + uTime * 0.02)));
+        float a = v * 0.34;
+        gl_FragColor = vec4(col * a, a);
+      }`,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = -8;
+  mesh.frustumCulled = false;
+  mesh.raycast = () => undefined;
+  mesh.onBeforeRender = () => { mat.uniforms.uTime.value = performance.now() / 1000; };
+  return mesh;
+}
