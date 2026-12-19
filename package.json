@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --open",
     "build": "tsc --noEmit && vite build",
-    "export": "node tools/export-library.mjs",
+    "import-music": "node tools/import-music.mjs",
     "preview": "vite preview --open"
   },
   "dependencies": {

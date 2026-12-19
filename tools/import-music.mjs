@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * 歌单导出工具：把一个音乐文件夹一键整理成 musicbox 的 library.json。
+ * 音乐导入工具：把一个音乐文件夹一键整理成 musicbox 的 library.json。
  *
- *   node tools/export-library.mjs "D:\音乐"            （或把文件夹拖到「导出歌单.bat」上）
+ *   node tools/import-music.mjs "D:\音乐"            （或把文件夹拖到「导入音乐.bat」上）
  *
  * 规则
  *  - 该文件夹下的「一级子文件夹」各是一个歌单，按文件夹名（资源管理器的自然排序）依次映射到天上的行星，
@@ -11,7 +11,7 @@
  *  - 歌名 / 歌手 / 封面读取的是音频文件自带的标签（ID3、Vorbis、MP4 等），也就是 Windows 资源管理器
  *    「详细信息」里看到的那些；没有标签时歌名取文件名。没有内嵌封面时，找同文件夹下的 cover / folder / front 图片。
  *  - 歌词：内嵌歌词，或与歌曲同名的 .lrc / .txt 文件。
- *  - 已有 library.json 里的「评语」会按文件路径保留，重新导出不会丢。
+ *  - 已有 library.json 里的「评语」会按文件路径保留，重新导入不会丢。
  *  - 音频会复制到 public/music/<歌单名>/ ，封面提取到 public/covers/（已存在且大小一致的会跳过）。
  */
 import fs from 'node:fs';
@@ -28,7 +28,7 @@ const MAX_PLAYLISTS = 10;
 
 const src = process.argv[2];
 if (!src || !fs.existsSync(src) || !fs.statSync(src).isDirectory()) {
-  console.error('用法：node tools/export-library.mjs "<音乐文件夹>"\n（把文件夹拖到「导出歌单.bat」上也行）');
+  console.error('用法：node tools/import-music.mjs "<音乐文件夹>"\n（把文件夹拖到「导入音乐.bat」上也行）');
   process.exit(1);
 }
 
@@ -116,6 +116,6 @@ for (const name of subdirs.slice(0, MAX_PLAYLISTS)) {
   playlists.push({ id: `playlist-${playlists.length + 1}`, name, tracks });
   console.log(`✔ ${name}：${tracks.length} 首`);
 }
-if (playlists.length === 0) { console.error('没有导出任何歌单。'); process.exit(1); }
+if (playlists.length === 0) { console.error('没有导入任何歌单。'); process.exit(1); }
 fs.writeFileSync(libPath, JSON.stringify({ playlists }, null, 2) + '\n');
 console.log(`\n完成：${playlists.length} 个歌单已写入 public/library.json（第 1 个对应绿色巨行星，依次向右）。刷新页面即可。`);
