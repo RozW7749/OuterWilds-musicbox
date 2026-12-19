@@ -121,9 +121,10 @@ export function createCabin(): Cabin {
   const logGeo = new THREE.CylinderGeometry(LOG_R, LOG_R * 1.06, 1, 12, 1);
   logGeo.rotateZ(Math.PI / 2);
   const logBark = makeBark(31);
-  logBark.map.repeat.set(3, 5);
-  logBark.bump.repeat.set(3, 5);
-  const logs = new THREE.InstancedMesh(logGeo, new THREE.MeshLambertMaterial({ map: logBark.map, bumpMap: logBark.bump, bumpScale: 2.5, emissive: '#1a0f08' }), COURSES * 4);
+  // 重复次数调低：树皮裂纹变粗、沟壑变深，远看是一根根粗糙的原木而不是细条纹
+  logBark.map.repeat.set(1.5, 2);
+  logBark.bump.repeat.set(1.5, 2);
+  const logs = new THREE.InstancedMesh(logGeo, new THREE.MeshLambertMaterial({ map: logBark.map, bumpMap: logBark.bump, bumpScale: 5, emissive: '#1a0f08' }), COURSES * 4);
   const dirtC = new THREE.Color('#3a2a22');
   let n = 0;
   const put = (x: number, y: number, z: number, len: number, rotY: number): void => {
