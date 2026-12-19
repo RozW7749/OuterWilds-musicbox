@@ -172,7 +172,9 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
       const sx = LANDMARKS.seat.x; const sz = LANDMARKS.seat.z;
       const d = new THREE.Vector2(-sx, -sz).normalize();
       const eye = groundHeight(sx, sz) + 0.56 + 1.0 + 0.04;
-      return { pos: V(sx + d.x * 0.22, eye, sz + d.y * 0.22), target: V(0, groundHeight(0, 0) + 0.75, 0), fov: 62, tilt: 0, drift: 0.02 } as View;
+      // 握棍的手在人物身体偏一侧（相对头部 0.24 米）；镜头再往那一侧让出一点，棍子就从画面右下方伸向中央
+      const lat = new THREE.Vector2(d.y, -d.x).multiplyScalar(0.42);
+      return { pos: V(sx + d.x * 0.22 + lat.x, eye, sz + d.y * 0.22 + lat.y), target: V(0, groundHeight(0, 0) + 0.75, 0), fov: 62, tilt: 0, drift: 0.02 } as View;
     })(),
   };
   const rig = new CameraRig(views);
@@ -361,8 +363,8 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
       const headW = person.group.position;
       const dHead = camera.position.distanceTo(headW);
       person.setBodyVisible(dHead > 1.5);
-      // 镜头几乎到位（离最终位置 6 厘米内）才切到第一人称的棍子；那一刻两根完全重合
-      const roastOn = rig.view === 'roast' && dHead < 1.12;
+      // 镜头几乎到位（离最终位置约 8 厘米内）才切到第一人称的棍子；那一刻两根完全重合
+      const roastOn = rig.view === 'roast' && dHead < 1.22;
       radio.update(time, playing);
       mobile.update(time);
       nature.update(time, delta);

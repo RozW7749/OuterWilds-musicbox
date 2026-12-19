@@ -63,9 +63,15 @@ export function createRoast(): Roast {
   group.add(asm);
   asm.add(stick);
   // 握棍的手套
-  const glove = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), new THREE.MeshLambertMaterial({ color: '#5a4030', emissive: '#1a0f08' }));
+  const glove = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), new THREE.MeshLambertMaterial({ color: '#6a5844', emissive: '#1a120a' }));
   glove.scale.set(1, 0.9, 1.5);
   asm.add(glove);
+  // 前臂：袖子从画面右下角伸到手套——换棍时整条手臂连同棍子一起滑出 / 滑入，不会有东西凭空冒出来
+  const sleeveMat = new THREE.MeshLambertMaterial({ color: '#6d6a4e', emissive: '#6d6a4e', emissiveIntensity: 0.1 });
+  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.062, 1, 10).rotateX(Math.PI / 2), sleeveMat);
+  asm.add(sleeve);
+  const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.014, 6, 14), new THREE.MeshLambertMaterial({ color: '#3b2a1e', emissive: '#1a0f08' }));
+  asm.add(cuff);
 
   // 棉花糖：圆柱形的小软垫（胶囊近似），轴线沿棍子方向
   const mmMat = new THREE.MeshLambertMaterial({ color: '#f4efe2', emissive: '#f4efe2', emissiveIntensity: 0.28 });
@@ -80,6 +86,9 @@ export function createRoast(): Roast {
 
   const A = new THREE.Vector3(); // 握棍的手（来自人物的右手，相机坐标）
   const REST = new THREE.Vector3(); // 静止时的棉花糖位置（来自人物手里那根棍的顶端，相机坐标）
+  const ARM_BACK = new THREE.Vector3(0.2, -0.62, 0.34); // 手 → 肘（相机坐标：右下方、靠近镜头）
+  const elbow = new THREE.Vector3();
+  const armDir = new THREE.Vector3();
   const shownColor = new THREE.Color('#f4efe2');
   const SWAP_OFFSET = new THREE.Vector3(0.5, -0.65, 0.12); // 换棍时棍子滑出的方向（右下）
   const MOUTH = new THREE.Vector3(0, -0.075, -0.2); // 吃的时候送到这里
@@ -169,6 +178,16 @@ export function createRoast(): Roast {
     stick.quaternion.setFromUnitVectors(Z_AXIS, dirV);
     glove.position.copy(A);
     glove.quaternion.copy(stick.quaternion);
+    // 前臂：从手套向右下后方（画外）延伸
+    elbow.copy(A).add(ARM_BACK);
+    armDir.copy(A).sub(elbow);
+    const armLen = armDir.length();
+    armDir.divideScalar(armLen);
+    sleeve.position.copy(elbow).addScaledVector(armDir, armLen / 2);
+    sleeve.scale.z = armLen;
+    sleeve.quaternion.setFromUnitVectors(Z_AXIS, armDir);
+    cuff.position.copy(A).addScaledVector(armDir, -0.07);
+    cuff.quaternion.copy(sleeve.quaternion);
 
     // 棉花糖：位置、朝向、颜色、受热膨胀/焦后收缩
     mm.visible = present && scale > 0.01;
