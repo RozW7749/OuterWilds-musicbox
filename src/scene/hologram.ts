@@ -24,12 +24,19 @@ export interface HoloHit { id: HoloId; label: string; /** seek / volume 点中�
 
 const W = 1024;
 const H = 512;
+/**
+ * 版式规范（画布 1024×512，8px 网格）：外框内边距 40；左栏 x40–360 放封面 + 歌单名；右栏 x400–984（584 宽）。
+ * 字号层级：标题 52 / 歌手 28 / 当前歌词 30、其余 24 / 时间与说明 18–20 / 小标签 16（加宽字距）。
+ * 颜色：主文字 TEXT，次要 CYAN，强调与交互态 AMBER；次要信息一律降透明度，不另起颜色。
+ */
+const COL = 400;
+const COLW = 584;
 const REGIONS: Array<{ id: HoloId; label: string; x: number; y: number; w: number; h: number }> = [
-  { id: 'prev', label: '上一首', x: 410, y: 450, w: 88, h: 56 },
-  { id: 'toggle', label: '播放 / 暂停', x: 506, y: 450, w: 88, h: 56 },
-  { id: 'next', label: '下一首', x: 602, y: 450, w: 88, h: 56 },
-  { id: 'seek', label: '进度', x: 410, y: 392, w: 574, h: 36 },
-  { id: 'volume', label: '音量', x: 760, y: 458, w: 224, h: 40 },
+  { id: 'prev', label: '上一首', x: COL, y: 424, w: 80, h: 56 },
+  { id: 'toggle', label: '播放 / 暂停', x: COL + 88, y: 424, w: 80, h: 56 },
+  { id: 'next', label: '下一首', x: COL + 176, y: 424, w: 80, h: 56 },
+  { id: 'seek', label: '进度', x: COL, y: 346, w: COLW, h: 40 },
+  { id: 'volume', label: '音量', x: 744, y: 436, w: 240, h: 32 },
 ];
 
 const CYAN = '#9fe8e0';
@@ -95,21 +102,24 @@ export function createHologram(): Hologram {
     ctx.stroke();
   };
 
+  const FONT = '"Noto Sans SC","Microsoft YaHei","PingFang SC",sans-serif';
+  const label = (text: string, x: number, y: number, align: CanvasTextAlign = 'left', alpha = 0.7): void => {
+    ctx.save(); ctx.fillStyle = CYAN; ctx.globalAlpha = alpha; ctx.font = `600 16px ${FONT}`; ctx.textAlign = align;
+    (ctx as unknown as { letterSpacing: string }).letterSpacing = '3px';
+    ctx.fillText(text, x, y); ctx.restore();
+  };
   const draw = (): void => {
     ctx.clearRect(0, 0, W, H);
+    ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
     // 面板底：极淡的青色填充 + 外框
     ctx.fillStyle = 'rgba(40,150,150,0.10)';
     ctx.fillRect(10, 10, W - 20, H - 20);
     ctx.strokeStyle = CYAN; ctx.globalAlpha = 0.55; ctx.lineWidth = 2;
     brackets(10, 10, W - 20, H - 20, 34);
     ctx.globalAlpha = 1;
-    ctx.fillStyle = CYAN; ctx.globalAlpha = 0.7;
-    ctx.font = '600 18px "Noto Sans SC",sans-serif';
-    ctx.fillText('NOW PLAYING · 正在播放 · 再生中', 410, 44);
-    ctx.globalAlpha = 1;
 
-    // 封面
-    const cx = 40, cy = 60, cs = 330;
+    // ── 左栏：封面 + 歌单 ──
+    const cx = 40, cy = 56, cs = 320;
     if (cover && cover.complete && cover.naturalWidth) {
       ctx.drawImage(cover, cx, cy, cs, cs);
       ctx.fillStyle = 'rgba(0,70,80,0.28)'; ctx.fillRect(cx, cy, cs, cs);
@@ -120,27 +130,26 @@ export function createHologram(): Hologram {
       ctx.globalAlpha = 1;
     }
     ctx.strokeStyle = AMBER; ctx.lineWidth = 3; brackets(cx - 6, cy - 6, cs + 12, cs + 12, 26);
+    label('PLAYLIST · 歌单', cx, 426);
+    ctx.fillStyle = AMBER; fit(state.playlist || '—', cs, 28, '600');
+    ctx.fillText(state.playlist || '—', cx, 464);
 
-    // 歌单 / 歌名 / 歌手
-    ctx.fillStyle = AMBER;
-    ctx.font = '600 22px "Noto Sans SC",sans-serif';
-    ctx.fillText(`▸ ${state.playlist}`, 410, 84);
+    // ── 右栏：标题区 ──
+    label('NOW PLAYING · 正在播放', COL, 52);
+    if (state.loading) label('LOADING…', COL + COLW, 52, 'right', 1);
     ctx.fillStyle = TEXT;
-    fit(state.title, 574, 52, '700');
-    ctx.fillText(state.title, 410, 144);
+    fit(state.title, COLW, 52, '700');
+    ctx.fillText(state.title, COL, 118);
     ctx.fillStyle = CYAN;
-    fit(state.artist || '—', 574, 30, '500');
-    ctx.fillText(state.artist || '—', 410, 186);
+    fit(state.artist || '—', COLW, 28, '500');
+    ctx.fillText(state.artist || '—', COL, 160);
     ctx.strokeStyle = CYAN; ctx.globalAlpha = 0.35; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(410, 206); ctx.lineTo(984, 206); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(COL, 184); ctx.lineTo(COL + COLW, 184); ctx.stroke();
     ctx.globalAlpha = 1;
 
-    // 歌词：带时间戳则围绕当前句滚动；纯文本显示前 4 行；没有就标"纯音乐"
-    ctx.textBaseline = 'alphabetic';
+    // ── 歌词区 y200–336：带时间戳则围绕当前句滚动；纯文本显示前 4 行；没有就标「纯音乐」 ──
     if (lyrics.lines.length === 0) {
-      ctx.fillStyle = CYAN; ctx.globalAlpha = 0.55; ctx.font = '500 26px "Noto Sans SC",sans-serif';
-      ctx.fillText('♪  纯音乐  ·  INSTRUMENTAL', 410, 270);
-      ctx.globalAlpha = 1;
+      label('♪  纯音乐  ·  INSTRUMENTAL', COL, 262, 'left', 0.6);
     } else {
       let active = 0;
       if (lyrics.timed) for (let i = 0; i < lyrics.lines.length; i++) if (lyrics.lines[i].t <= state.current) active = i;
@@ -151,43 +160,42 @@ export function createHologram(): Hologram {
         const isActive = lyrics.timed && first + k === active;
         ctx.fillStyle = isActive ? AMBER : CYAN;
         ctx.globalAlpha = isActive ? 1 : 0.6;
-        fit(line.text, 574, isActive ? 32 : 26, isActive ? '600' : '400');
-        ctx.fillText(line.text, 410, 240 + k * 40);
+        fit(line.text, COLW, isActive ? 30 : 24, isActive ? '600' : '400');
+        ctx.fillText(line.text, COL, 226 + k * 38);
       }
       ctx.globalAlpha = 1;
     }
 
-    // 进度条
+    // ── 进度条 y366，时间在条下 ──
     const frac = state.duration > 0 ? Math.min(1, state.current / state.duration) : 0;
-    ctx.fillStyle = 'rgba(159,232,224,0.25)'; ctx.fillRect(410, 406, 574, 7);
-    ctx.fillStyle = hover === 'seek' ? AMBER : CYAN; ctx.fillRect(410, 406, 574 * frac, 7);
-    ctx.beginPath(); ctx.arc(410 + 574 * frac, 409.5, hover === 'seek' ? 11 : 8, 0, 6.3); ctx.fillStyle = AMBER; ctx.fill();
-    ctx.fillStyle = CYAN; ctx.font = '500 20px "Noto Sans SC",sans-serif';
-    ctx.fillText(fmt(state.current), 410, 440);
-    ctx.textAlign = 'right'; ctx.fillText(fmt(state.duration), 984, 440); ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(159,232,224,0.25)'; ctx.fillRect(COL, 363, COLW, 6);
+    ctx.fillStyle = hover === 'seek' ? AMBER : CYAN; ctx.fillRect(COL, 363, COLW * frac, 6);
+    ctx.beginPath(); ctx.arc(COL + COLW * frac, 366, hover === 'seek' ? 10 : 7, 0, 6.3); ctx.fillStyle = AMBER; ctx.fill();
+    ctx.fillStyle = CYAN; ctx.globalAlpha = 0.8; ctx.font = `500 18px ${FONT}`;
+    ctx.fillText(fmt(state.current), COL, 402);
+    ctx.textAlign = 'right'; ctx.fillText(fmt(state.duration), COL + COLW, 402); ctx.textAlign = 'left';
+    ctx.globalAlpha = 1;
 
-    // 控制键：上一首 / 播放·暂停 / 下一首
+    // ── 控制键 y424–480：上一首 / 播放·暂停 / 下一首，右侧音量 ──
     const btn = (id: HoloId, x: number, drawIcon: (c: number) => void): void => {
       const on = hover === id;
       ctx.strokeStyle = on ? AMBER : CYAN; ctx.fillStyle = on ? AMBER : CYAN;
       ctx.lineWidth = 2.5; ctx.globalAlpha = on ? 1 : 0.8;
-      ctx.beginPath(); ctx.roundRect(x, 452, 84, 52, 12); ctx.stroke();
-      drawIcon(x + 42);
+      ctx.beginPath(); ctx.roundRect(x, 424, 80, 56, 12); ctx.stroke();
+      drawIcon(x + 40);
       ctx.globalAlpha = 1;
     };
-    btn('prev', 410, (c) => { ctx.fillRect(c - 14, 466, 4, 24); ctx.beginPath(); ctx.moveTo(c + 14, 466); ctx.lineTo(c - 8, 478); ctx.lineTo(c + 14, 490); ctx.fill(); });
-    btn('toggle', 506, (c) => {
-      if (state.playing) { ctx.fillRect(c - 11, 466, 7, 24); ctx.fillRect(c + 4, 466, 7, 24); }
-      else { ctx.beginPath(); ctx.moveTo(c - 9, 464); ctx.lineTo(c + 14, 478); ctx.lineTo(c - 9, 492); ctx.fill(); }
+    btn('prev', COL, (c) => { ctx.fillRect(c - 14, 440, 4, 24); ctx.beginPath(); ctx.moveTo(c + 14, 440); ctx.lineTo(c - 8, 452); ctx.lineTo(c + 14, 464); ctx.fill(); });
+    btn('toggle', COL + 88, (c) => {
+      if (state.playing) { ctx.fillRect(c - 11, 440, 7, 24); ctx.fillRect(c + 4, 440, 7, 24); }
+      else { ctx.beginPath(); ctx.moveTo(c - 9, 438); ctx.lineTo(c + 14, 452); ctx.lineTo(c - 9, 466); ctx.fill(); }
     });
-    btn('next', 602, (c) => { ctx.fillRect(c + 10, 466, 4, 24); ctx.beginPath(); ctx.moveTo(c - 14, 466); ctx.lineTo(c + 8, 478); ctx.lineTo(c - 14, 490); ctx.fill(); });
-    if (state.loading) { ctx.fillStyle = AMBER; ctx.font = '500 18px "Noto Sans SC",sans-serif'; ctx.textAlign = 'right'; ctx.fillText('LOADING…', 984, 44); ctx.textAlign = 'left'; }
+    btn('next', COL + 176, (c) => { ctx.fillRect(c + 10, 440, 4, 24); ctx.beginPath(); ctx.moveTo(c - 14, 440); ctx.lineTo(c + 8, 452); ctx.lineTo(c - 14, 464); ctx.fill(); });
 
-    // 音量
-    ctx.fillStyle = CYAN; ctx.font = '500 18px "Noto Sans SC",sans-serif'; ctx.fillText('VOL', 706, 484);
-    ctx.fillStyle = 'rgba(159,232,224,0.25)'; ctx.fillRect(760, 474, 224, 6);
-    ctx.fillStyle = hover === 'volume' ? AMBER : CYAN; ctx.fillRect(760, 474, 224 * state.volume, 6);
-    ctx.fillStyle = AMBER; ctx.beginPath(); ctx.arc(760 + 224 * state.volume, 477, hover === 'volume' ? 9 : 6, 0, 6.3); ctx.fill();
+    label('VOL', 664, 458);
+    ctx.fillStyle = 'rgba(159,232,224,0.25)'; ctx.fillRect(744, 449, 240, 6);
+    ctx.fillStyle = hover === 'volume' ? AMBER : CYAN; ctx.fillRect(744, 449, 240 * state.volume, 6);
+    ctx.fillStyle = AMBER; ctx.beginPath(); ctx.arc(744 + 240 * state.volume, 452, hover === 'volume' ? 9 : 6, 0, 6.3); ctx.fill();
     tex.needsUpdate = true;
   };
 
@@ -212,28 +220,29 @@ export function createHologram(): Hologram {
   panel.position.y = 0.9;
   panel.renderOrder = 10;
 
-  // 发射器到面板之间的光束
+  // 发射器镜片到面板底边之间的光束：一个开口的锥筒，根部收在镜片上（镜片在锚点下方 0.286），向上渐隐
   const bc = document.createElement('canvas');
-  bc.width = 64; bc.height = 128;
+  bc.width = 4; bc.height = 128;
   const bx = bc.getContext('2d')!;
   const bg = bx.createLinearGradient(0, 128, 0, 0);
-  bg.addColorStop(0, 'rgba(127,224,208,0.35)');
-  bg.addColorStop(1, 'rgba(127,224,208,0)');
-  bx.fillStyle = bg; bx.fillRect(0, 0, 64, 128);
-bx.globalCompositeOperation = 'destination-in';
-const hg = bx.createLinearGradient(0, 0, 64, 0);
-hg.addColorStop(0, 'rgba(0,0,0,0)'); hg.addColorStop(0.5, 'rgba(0,0,0,1)'); hg.addColorStop(1, 'rgba(0,0,0,0)');
-bx.fillStyle = hg; bx.fillRect(0, 0, 64, 128);
+  bg.addColorStop(0, 'rgba(150,240,225,0.5)');
+  bg.addColorStop(0.3, 'rgba(127,224,208,0.14)');
+  bg.addColorStop(1, 'rgba(127,224,208,0.03)');
+  bx.fillStyle = bg; bx.fillRect(0, 0, 4, 128);
   const beamTex = new THREE.CanvasTexture(bc);
   const beamMat = new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
   const group = new THREE.Group();
-  for (const ry of [0, Math.PI / 2]) {
-    const beam = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.55), beamMat);
-    beam.position.y = 0.2;
-    beam.rotation.y = ry;
-    beam.raycast = () => undefined;
-    group.add(beam);
-  }
+  const BEAM_BOT = -0.29, BEAM_TOP = 0.36;
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.1, BEAM_TOP - BEAM_BOT, 28, 1, true), beamMat);
+  beam.position.y = (BEAM_TOP + BEAM_BOT) / 2;
+  beam.raycast = () => undefined;
+  beam.renderOrder = 9;
+  group.add(beam);
+  // 镜片上的一圈亮环，把光束根部「钉」在发射器上
+  const foot = new THREE.Mesh(new THREE.RingGeometry(0.05, 0.12, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#8ff0e0', transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+  foot.position.y = BEAM_BOT + 0.004;
+  foot.raycast = () => undefined;
+  group.add(foot);
   group.add(panel);
 
   const setState = (s: HoloState): void => {

@@ -144,6 +144,13 @@ async function boot(): Promise<void> {
   player.subscribe(render);
 }
 
+/** 鼠标图标（左键高亮）：用来标注「点击」 */
+function mouseIcon(): HTMLElement {
+  const s = el('span', { className: 'kmouse' });
+  s.innerHTML = '<svg viewBox="0 0 16 22" width="15" height="20"><rect x="1" y="1" width="14" height="20" rx="7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1v8M1 9h14" stroke="currentColor" stroke-width="1.3" fill="none"/><path d="M8 1A7 7 0 0 0 1 8v1h7z" fill="#ffb35a"/></svg>';
+  return s;
+}
+
 /** 游戏式操作提示：[按键帽] + 说明，集中在左下角；悬停标签带一个小箭头与发光边。 */
 type Prompt = [keys: string[], label: string, en?: string];
 function wireViewUi(world: World): void {
@@ -152,17 +159,17 @@ function wireViewUi(world: World): void {
   document.body.append(tip, panel);
   const ESC: Prompt = [['Esc'], '返回', 'BACK'];
   const prompts: Record<ViewId, () => Prompt[]> = {
-    main: () => [[['点击'], '收音机 · 笔记本 · 篝火 · 行星'], [['Space'], '播放 / 暂停'], [['←', '→'], '切歌'], [['M'], '环境声']],
-    player: () => [[['点击'], '全息面板按钮 / 进度条'], ESC],
-    playlist: () => [[['点击'], '行星选歌单'], [['←', '→'], world.hasMore ? '浏览更多' : '浏览'], [['滚轮'], '旋转星空'], ESC],
-    comment: () => [[['点击'], '曲目换歌 · 星标喜欢'], ESC],
+    main: () => [[['点击'], '交互'], [['Space'], '播放 / 暂停'], [['←', '→'], '切歌'], [['M'], '环境声']],
+    player: () => [[['点击'], '交互'], ESC],
+    playlist: () => [[['点击'], '交互'], [['←', '→'], world.hasMore ? '浏览更多' : '浏览'], [['滚轮'], '旋转星空'], ESC],
+    comment: () => [[['点击'], '交互'], ESC],
     roast: () => [[['按住左键'], '伸向火堆'], [['E'], '吃掉'], ESC],
   };
   const render = (id: ViewId): void => {
     document.body.dataset.view = id;
     panel.replaceChildren(...prompts[id]().map(([keys, label, en]) => {
       const row = el('div', { className: 'krow' + (label === '返回' ? ' back' : '') },
-        ...keys.map((k) => el('kbd', {}, k)), el('span', { className: 'klabel' }, label));
+        ...keys.map((k) => (k === '点击' ? mouseIcon() : el('kbd', {}, k))), el('span', { className: 'klabel' }, label));
       if (en) row.append(el('span', { className: 'ken' }, en));
       if (label === '返回') row.addEventListener('click', () => world.goTo('main'));
       return row;

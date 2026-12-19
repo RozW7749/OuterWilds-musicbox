@@ -23,6 +23,31 @@ if not exist node_modules (
   )
 )
 
-echo [musicbox] Starting dev server at http://127.0.0.1:5173 ^(close this window to stop^)
-call npm run dev
+netstat -ano | findstr /R /C:":5173 .*LISTENING" >nul
+if not errorlevel 1 (
+  echo [musicbox] Server already running, opening the page...
+  start "" http://127.0.0.1:5173
+  exit /b 0
+)
+
+echo [musicbox] Starting server in the background...
+powershell -NoProfile -Command "Start-Process -WindowStyle Hidden -FilePath cmd.exe -ArgumentList '/c','npm run dev' -WorkingDirectory '%~dp0'"
+
+rem Wait (up to ~60s) until the port is listening, then open the browser and close this window.
+set /a TRIES=0
+:wait
+set /a TRIES+=1
+netstat -ano | findstr /R /C:":5173 .*LISTENING" >nul
+if not errorlevel 1 goto ready
+if %TRIES% GEQ 60 goto failed
+ping -n 2 127.0.0.1 >nul
+goto wait
+
+:ready
+start "" http://127.0.0.1:5173
+exit /b 0
+
+:failed
+echo [musicbox] Server did not start in time. Run "npm run dev" manually to see the error.
 pause
+exit /b 1

@@ -61,3 +61,5 @@ li.active button { color: var(--warm); border-color: var(--line); }
 /* 场景可用时，播放界面完全由场景承担（全息面板 / 笔记本 / 行星），DOM 面板仅作 WebGL 失败时的后备 */
 body.scene-ui #app { display: none; }
 button { white-space: nowrap; }
+
+.krow .kmouse { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; padding: 2px 4px; color: #cfe9e2; }

@@ -285,8 +285,15 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
     }
     return v === 'main' ? { label: '收音机 · 播放器', run: () => rig.go('player') } : null;
   };
+  /** 主视角下，画面上半部（全息光束以上）没点到任何物体 = 点天空，进选歌单 */
+  const skyAt = (p: Pick | null, clientX: number, clientY: number): boolean => {
+    if (p || rig.view !== 'main' || (clientX === 0 && clientY === 0)) return false; // (0,0) 是「清除悬停」的约定值
+    const r = dom.getBoundingClientRect();
+    return (clientY - r.top) / r.height < 0.5;
+  };
   let hovered: Target | null = null;
   const setHover = (p: Pick | null, x: number, y: number): void => {
+    if (skyAt(p, x, y)) { dom.style.cursor = 'pointer'; hovered = null; holo.setHover(null); notebook.setHoverRow(-1); events.hover?.('选歌单', x, y); return; }
     const a = p ? actionFor(p) : null;
     // 切换镜头的交互显示文字提示；场景里的小互动（添柴、开灯、丢石子…）不出文字，只把光标换成「光环」
     dom.style.cursor = a ? (a.quiet ? RING_CURSOR : 'pointer') : '';
@@ -314,6 +321,7 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
     if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 6) { downAt = null; return; }
     downAt = null;
     const p = pickAt(e.clientX, e.clientY);
+    if (skyAt(p, e.clientX, e.clientY)) { rig.go('playlist'); setHover(null, 0, 0); return; }
     const a = p ? actionFor(p) : null;
     if (a) { a.run(); if (rig.view !== 'player' && rig.view !== 'comment') setHover(null, 0, 0); }
     else if (rig.view !== 'main' && rig.view !== 'roast' && !p) rig.go('main'); // 点空白处返回（烤棉花糖时点击是"伸棍子"，不返回）
