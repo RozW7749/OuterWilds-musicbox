@@ -66,7 +66,7 @@ const PLANET_FRAG = /* glsl */ `
   float wrapAng(float a) { return atan(sin(a), cos(a)); }
 
   vec3 gas(vec3 n, float lat, float lon) {                 // 宽带 + 一只风暴眼
-    float s = 0.5 + 0.5 * sin(lat * 5.5 + fbm(n * 1.3 + uSeed) * 3.6 - uTime * 0.002);
+    float s = 0.5 + 0.5 * sin(lat * (4.2 + 2.2 * fract(uSeed * 0.37)) + fbm(n * 1.3 + uSeed) * 3.6 - uTime * 0.002);
     vec3 c = ramp4(s, uColA, uColB, uColC, uColC);
     c = mix(c, uColA, smoothstep(0.7, 0.98, abs(lat)) * 0.6);
     float dl = wrapAng(lon - 0.4 - uTime * 0.002);
@@ -110,9 +110,14 @@ const PLANET_FRAG = /* glsl */ `
   }
 
   void main() {
-    vec3 n = normalize(vObjN);
-    float lat = n.y;
-    float lon = atan(n.z, n.x);
+    vec3 n0 = normalize(vObjN);
+    float lat = n0.y;
+    float lon = atan(n0.z, n0.x);
+    // 每颗行星把噪声域旋转 + 缩放一次，同一类型的行星也不会长得一样
+    float ra = uSeed * 2.399, rb = uSeed * 1.713;
+    vec3 n = vec3(cos(ra) * n0.x - sin(ra) * n0.z, n0.y, sin(ra) * n0.x + cos(ra) * n0.z);
+    n = vec3(n.x, cos(rb) * n.y - sin(rb) * n.z, sin(rb) * n.y + cos(rb) * n.z);
+    n *= 0.85 + 0.35 * fract(uSeed * 0.618);
     vec3 albedo;
     if (uKind == 0) albedo = gas(n, lat, lon);
     else if (uKind == 1) albedo = desert(n, lat, lon);
@@ -141,7 +146,7 @@ const PLANET_FRAG = /* glsl */ `
     vec3 col = albedo * (amb + (vec3(1.0) - amb) * lit);
     // 晨昏线上一圈暖色的"日落带"（大气散射），让球体有厚度感
     float tw = exp(-pow((ndlGeo - 0.05) / 0.11, 2.0));
-    col += uRimColor * tw * (0.1 + 0.18 * uRimStrength) * smoothstep(-0.2, 0.3, ndlGeo + 0.3);
+    col += uRimColor * tw * (0.025 + 0.05 * uRimStrength) * smoothstep(-0.2, 0.3, ndlGeo + 0.3);
     // 海面的太阳反光
     vec3 V = normalize(cameraPosition - vWP);
     float glintMask = 1.0 - smoothstep(0.32, 0.5, hgt);
@@ -150,7 +155,7 @@ const PLANET_FRAG = /* glsl */ `
     float mu = clamp(dot(normalize(vVN), normalize(-vVP)), 0.0, 1.0);
     col *= mix(uLimb, 1.0, pow(mu, 0.7));                   // 轻微的临边变暗
     float rim = pow(1.0 - mu, 3.0) * smoothstep(-0.2, 0.5, ndl);
-    col += uRimColor * rim * uRimStrength * (1.0 + uHover * 0.5);
+    col += uRimColor * rim * uRimStrength * 0.6 * (1.0 + uHover * 0.5);
     float el = clamp(normalize(vWP).y, 0.0, 1.0);           // 地平线消光 + 靛蓝雾
     col = mix(col, vec3(0.04, 0.07, 0.16), 0.45 * exp(-degrees(asin(el)) / 14.0));
     gl_FragColor = vec4(col * uGain, 1.0);

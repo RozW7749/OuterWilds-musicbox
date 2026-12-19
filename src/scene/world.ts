@@ -218,8 +218,8 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
   let homeScroll = scrollTarget;
   enterPlaylist = () => { scrollTarget = homeScroll; };
   const lockSkyTo =(index: number): void => {
-    const apparent = wrap180(slotAz[index] + scrollTarget);
-    if (apparent < -32 || apparent > 38) scrollTarget += wrap180(8 - slotAz[index] - scrollTarget); // 走最短的那一边
+    // 始终把选中的行星转到默认主视角里绿色巨行星所在的位置（视觉中心），不再「够近就不动」
+    scrollTarget += wrap180(-20 - slotAz[index] - scrollTarget); // 走最短的那一边
     homeScroll = scrollTarget;
   };
   let dragX: number | null = null;
