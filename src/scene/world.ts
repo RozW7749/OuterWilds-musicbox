@@ -42,6 +42,8 @@ export interface World {
   update: (time: number, delta: number) => void;
   /** 播放状态：收音机会随之亮起、扩散声波 */
   setPlaying: (playing: boolean) => void;
+  /** 音乐起伏 0..1（篝火随之呼吸）；null 表示没在播放 */
+  setMusicLevel: (level: number | null) => void;
   /** 全息面板显示的当前播放信息 */
   setPlayer: (s: HoloState) => void;
   /** 笔记本：当前歌单的曲目表 + 本曲评语 */
@@ -58,6 +60,9 @@ type Target =
   | { kind: 'radio' | 'notebook' | 'holo' | 'fire' | 'person' | 'wood' | 'window' | 'beacon' | 'pond' }
   | { kind: 'planet'; index: number }
   | { kind: 'shroom'; index: number };
+
+/** 场景小互动的光标：一圈暖色光环 + 中心亮点（SVG 内嵌，热点在圆心） */
+const RING_CURSOR = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><circle cx="16" cy="16" r="10" fill="none" stroke="#1a0f06" stroke-width="4"/><circle cx="16" cy="16" r="10" fill="none" stroke="#ffc680" stroke-width="2"/><circle cx="16" cy="16" r="2.6" fill="#ffe8b8"/></svg>')}") 16 16, pointer`;
 
 export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, pixelRatio: number, dom: HTMLElement): World {
   // 光：冷蓝环境光很弱，火是唯一的暖色主光
@@ -78,7 +83,7 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
 
   const campfire = createCampfire();
   scene.add(campfire.group);
-  const firewood = createFirewood(2.9, -1.9);
+  const firewood = createFirewood(2.9, -1.9, () => sfx.thud());
   scene.add(firewood.group);
   const fireflies = createFireflies();
   scene.add(fireflies.points);
@@ -246,7 +251,7 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
     return null;
   };
   /** 当前机位下这个目标能做什么：返回提示文字与点击动作；不可交互返回 null。 */
-  const actionFor = (p: Pick): { label: string; run: () => void } | null => {
+  const actionFor = (p: Pick): { label: string; run: () => void; quiet?: boolean } | null => {
     const t = p.target;
     const v = rig.view;
     if (t.kind === 'planet') {
@@ -262,20 +267,20 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
       return { label: h.label, run: () => events.player?.(h.id, h.value) };
     }
     if (t.kind === 'fire' || t.kind === 'person') return v === 'main' ? { label: '烤棉花糖', run: () => rig.go('roast') } : null;
-    if (t.kind === 'wood') return v === 'main' ? { label: firewood.busy ? '…' : '添柴', run: () => firewood.toss(() => { campfire.flare(); sfx.log(); }) } : null;
-    if (t.kind === 'window') return v === 'main' ? { label: '开关窗灯', run: () => sfx.click(cabin.toggleWindow()) } : null;
-    if (t.kind === 'beacon') return v === 'main' ? { label: '信号灯', run: () => { if (!tower.busy) tower.signal('... --- ...', (long) => sfx.beep(long)); } } : null;
+    if (t.kind === 'wood') return v === 'main' ? { label: '添柴', quiet: true, run: () => firewood.toss(() => { campfire.flare(); sfx.log(); }) } : null;
+    if (t.kind === 'window') return v === 'main' ? { label: '开关窗灯', quiet: true, run: () => sfx.click(cabin.toggleWindow()) } : null;
+    if (t.kind === 'beacon') return v === 'main' ? { label: '信号灯', quiet: true, run: () => { if (!tower.busy) tower.signal('... --- ...', (long) => sfx.beep(long)); } } : null;
     if (t.kind === 'pond') {
-      return v === 'main' && p.uv ? { label: '丢颗石子', run: () => { nature.ripple(p.uv!); sfx.splash(); } } : null;
+      return v === 'main' && p.uv ? { label: '丢颗石子', quiet: true, run: () => { nature.ripple(p.uv!); sfx.splash(); } } : null;
     }
     if (t.kind === 'shroom') {
       const i = t.index;
-      return v === 'main' ? { label: '拨一下', run: () => { nature.pulse(i); sfx.chime(chimeN++); fireflies.attract(nature.shrooms[i].center); } } : null;
+      return v === 'main' ? { label: '拨一下', quiet: true, run: () => { nature.pulse(i); sfx.chime(chimeN++); fireflies.attract(nature.shrooms[i].center); } } : null;
     }
     if (t.kind === 'notebook') {
       if (v === 'main') return { label: '笔记本 · 曲目与评语', run: () => rig.go('comment') };
       if (v !== 'comment' || p.object !== notebook.text || !p.uv) return null;
-      if (notebook.starHit(p.uv)) { const uv = p.uv; return { label: '标星 ★', run: () => sfx.star(notebook.toggleStar(uv)) }; }
+      if (notebook.starHit(p.uv)) { const uv = p.uv; return { label: '标星 ★', quiet: true, run: () => sfx.star(notebook.toggleStar(uv)) }; }
       const row = notebook.trackAt(p.uv);
       return row >= 0 ? { label: '翻到这首', run: () => events.pickTrack?.(row) } : null;
     }
@@ -284,12 +289,13 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
   let hovered: Target | null = null;
   const setHover = (p: Pick | null, x: number, y: number): void => {
     const a = p ? actionFor(p) : null;
-    dom.style.cursor = a ? 'pointer' : '';
+    // 切换镜头的交互显示文字提示；场景里的小互动（添柴、开灯、丢石子…）不出文字，只把光标换成「光环」
+    dom.style.cursor = a ? (a.quiet ? RING_CURSOR : 'pointer') : '';
     hovered = a && p ? p.target : null;
     const hh = p && a && p.target.kind === 'holo' && rig.view === 'player' && p.uv ? holo.hit(p.uv) : null;
     holo.setHover(hh ? hh.id : null);
     notebook.setHoverRow(p && a && p.target.kind === 'notebook' && rig.view === 'comment' && p.uv ? notebook.trackAt(p.uv) : -1);
-    events.hover?.(a ? a.label : null, x, y);
+    events.hover?.(a && !a.quiet ? a.label : null, x, y);
   };
   let lastInput = 0;
   let nowT = 0;
@@ -351,7 +357,8 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
       }
       // 第一人称时人物隐藏（相机就在头盔里），镜头进入 1.3 米内才隐藏，离开后再显示
       const headW = person.group.position;
-      person.group.visible = camera.position.distanceTo(headW) > 1.3;
+      const nearHead = camera.position.distanceTo(headW) < 1.5;
+      person.group.visible = !nearHead;
       radio.update(time, playing);
       mobile.update(time);
       nature.update(time, delta);
@@ -394,11 +401,11 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
         curP = ray.ray.intersectPlane(cursorPlane, cursorHit);
       }
       fireflies.update(time, delta, (window.innerHeight * pixelRatio) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)), curP);
-      roast.update(delta, time, rig.view === 'roast', camera, roastAim.copy(fireHit.position).add(roastUp));
+      roast.update(delta, time, rig.view === 'roast' && nearHead, camera, roastAim.copy(fireHit.position).add(roastUp));
       planets.update(time, camera, skyGroup);
       // —— 后期特效的输入 ——
       const flick = 1 + 0.09 * Math.sin(time * 11.3) * Math.sin(time * 4.1) + 0.05 * Math.sin(time * 23.7);
-      postFx.fire.set(0, 1.1, 0, 2.6 * flick * (1 + campfire.flareK * 0.7));
+      postFx.fire.set(0, 1.1, 0, 2.6 * flick * (1 + campfire.flareK * 0.7) * (0.6 + 0.4 * campfire.musicK));
       postFx.lamp.set(lampW.x, lampW.y, lampW.z, 1.6);
       const inMain = rig.view === 'main';
       holoW.copy(holo.group.position).y += 0.9 * holo.group.scale.x;
@@ -409,6 +416,7 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
       postFx.dof = THREE.MathUtils.lerp(postFx.dof, inMain ? 1 : 0, Math.min(1, delta * 1.8));
     },
     setPlaying: (p) => { playing = p || forcePlay; },
+    setMusicLevel: (l) => campfire.setMusic(l),
     setPlayer: holo.setState,
     setLog: notebook.setLog,
     setPlaylistNames: (names) => { playlistNames = names;  },

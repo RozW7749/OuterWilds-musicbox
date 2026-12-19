@@ -123,10 +123,12 @@ function createEmberBed(): THREE.Mesh {
  * 营地中心：石圈 + 炭化木柴 + 分层火舌 + 炭床 + 会闪烁的暖色点光源。
  * 火星与烟由 fx.ts 的粒子负责。
  */
-export interface Campfire { group: THREE.Group; update: (t: number, dt?: number) => void; /** 添柴后火势蹿高一阵再回落 */ flare: () => void; readonly flareK: number }
+export interface Campfire { group: THREE.Group; update: (t: number, dt?: number) => void; /** 音乐起伏：level 0..1；null 表示没在播放 */ setMusic: (level: number | null) => void; readonly musicK: number; /** 添柴后火势蹿高一阵再回落 */ flare: () => void; readonly flareK: number }
 
 export function createCampfire(): Campfire {
   let flare = 0;
+  let musicTarget = 1;
+  let musicCur = 1;
   const group = new THREE.Group();
   const rand = mulberry32(WORLD.seed + 4);
   group.position.y = groundHeight(0, 0);
@@ -259,12 +261,14 @@ export function createCampfire(): Campfire {
     lastT = t;
     flare = Math.max(0, flare - Math.min(dt, 0.1) * 0.45);
     const fk = flare * flare * (3 - 2 * flare);
+    musicCur += (musicTarget - musicCur) * Math.min(1, dt * 9);
+    const mk = musicCur;
     const f = 0.8 + 0.12 * Math.sin(t * 9.1) + 0.08 * Math.sin(t * 15.7 + 1.3) + 0.06 * Math.sin(t * 23.3 + 4.1);
-    light.intensity = 38 * f * (1 + fk * 0.9);
+    light.intensity = 38 * f * (1 + fk * 0.9) * (0.5 + 0.5 * mk);
     flameMats.forEach((m) => { m.uniforms.uTime.value = t; });
     flames.forEach((fl, i) => {
-      const k = (0.92 + 0.16 * Math.sin(t * (7 + i * 2.3) + i * 2.1)) * (1 + fk * 0.55);
-      fl.scale.set(1 + fk * 0.2, k, 1 + fk * 0.2);
+      const k = (0.92 + 0.16 * Math.sin(t * (7 + i * 2.3) + i * 2.1)) * (1 + fk * 0.55) * mk;
+      fl.scale.set(1 + fk * 0.2 + (mk - 1) * 0.35, k, 1 + fk * 0.2 + (mk - 1) * 0.35);
     });
     (bed.material as THREE.ShaderMaterial).uniforms.uTime.value = t;
     logMat.emissiveIntensity = 0.9 * (0.85 + 0.3 * f);
@@ -274,15 +278,29 @@ export function createCampfire(): Campfire {
     }
     if (coals.instanceColor) coals.instanceColor.needsUpdate = true;
   };
-  return { group, update, flare: () => { flare = 1; }, get flareK() { return flare; } };
+  return {
+    group, update, flare: () => { flare = 1; }, get flareK() { return flare; },
+    // 音乐起伏只在 0.92–1.30 倍之间：安静的段落火也不会"快灭"
+    setMusic: (level) => { musicTarget = level === null ? 1 : 0.92 + 0.38 * Math.min(1, Math.max(0, level)); },
+    get musicK() { return musicCur; },
+  };
 }
 
 /**
- * 火边的柴堆：几根劈好的木柴叠成小垛，最上面一根可以被「扔」进火里（点击触发）。
- * 扔出去的木柴走一道抛物线、边飞边转，落进火堆后消失，过几秒新的一根又摆回垛上。
+ * 火边的柴堆：六块劈好的木柴叠成一小垛（底层 3、中层 2、顶上 1）。
+ * 每次点击把最上面的一块扔进火里（抛物线、边飞边转）；六块扔完后，等一小会儿，
+ * 六块新柴从低空依次掉下来，砸在地上弹两下、滚正，重新码成一垛。
  */
 export interface Firewood { group: THREE.Group; update: (t: number, dt: number) => void; toss: (onLand: () => void) => void; readonly busy: boolean }
-export function createFirewood(x: number, z: number): Firewood {
+
+type LogState = 'pile' | 'flying' | 'gone' | 'falling';
+interface LogBody {
+  obj: THREE.Group; slot: THREE.Vector3; yaw: number; state: LogState;
+  // 下落
+  delay: number; vy: number; y: number; off: THREE.Vector2; spinQ: THREE.Quaternion; omega: THREE.Vector3; bounces: number; landed: boolean; targetQ: THREE.Quaternion;
+}
+
+export function createFirewood(x: number, z: number, onThud: () => void): Firewood {
   const group = new THREE.Group();
   const bark = makeBark(23);
   const mat = new THREE.MeshLambertMaterial({ map: bark.map, bumpMap: bark.bump, bumpScale: 1.2, color: '#9a7656', emissive: '#22150c' });
@@ -298,63 +316,114 @@ export function createFirewood(x: number, z: number): Firewood {
     l.traverse((o) => { if (o instanceof THREE.Mesh) { o.castShadow = o.receiveShadow = true; } });
     return l;
   };
-  const gy = groundHeight(x, z);
-  // 底层 3 根，中层 2 根，所有木柴沿同一方向、略有错落
-  const spots: Array<[number, number, number, number]> = [[0, 0.1, -0.2, 0.05], [0.03, 0.1, 0, -0.04], [-0.02, 0.1, 0.2, 0.08], [0.02, 0.27, -0.1, -0.06], [-0.03, 0.27, 0.1, 0.04]];
-  for (const [dx, y, dz, yaw] of spots) {
-    const l = mk();
-    l.position.set(dx, y, dz);
-    l.rotation.y = yaw;
-    group.add(l);
-  }
-  const spare = mk();
-  const home = new THREE.Vector3(0.0, 0.43, 0.0);
-  spare.position.copy(home);
-  spare.rotation.y = 0.1;
-  group.add(spare);
+  const slots: Array<[number, number, number, number]> = [
+    [0, 0.1, -0.2, 0.05], [0.03, 0.1, 0, -0.04], [-0.02, 0.1, 0.2, 0.08], // 底层
+    [0.02, 0.27, -0.1, -0.06], [-0.03, 0.27, 0.1, 0.04], // 中层
+    [0, 0.43, 0, 0.1], // 顶上
+  ];
+  const logs: LogBody[] = slots.map(([dx, y, dz, yaw]) => {
+    const obj = mk();
+    obj.position.set(dx, y, dz);
+    obj.rotation.y = yaw;
+    group.add(obj);
+    return {
+      obj, slot: new THREE.Vector3(dx, y, dz), yaw, state: 'pile', delay: 0, vy: 0, y, off: new THREE.Vector2(), spinQ: new THREE.Quaternion(),
+      omega: new THREE.Vector3(), bounces: 0, landed: false, targetQ: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)),
+    };
+  });
   // 拾取用的大包围盒（不可见）
   const hit = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.8, 0.9), new THREE.MeshBasicMaterial());
   hit.visible = false;
   hit.position.y = 0.3;
   group.add(hit);
-  group.position.set(x, gy, z);
+  group.position.set(x, groundHeight(x, z), z);
   group.rotation.y = Math.atan2(-x, -z) + 0.25; // 木柴大致沿「绕火堆切线」的方向摆，侧面朝向镜头
-  // 抛物线：局部坐标 → 世界火堆
-  let phase = 0; // 0 空闲；0..1 飞行；>1 等待复位
-  let cb: (() => void) | null = null;
-  const from = new THREE.Vector3();
-  const to = new THREE.Vector3();
-  const tmp = new THREE.Vector3();
+
   const FLIGHT = 0.75;
-  let timer = 0;
+  let flying: { log: LogBody; t: number; from: THREE.Vector3; to: THREE.Vector3; cb: () => void } | null = null;
+  let restockAt = -1; // ≥0：距离开始掉新柴的倒计时
+  let clock = 0;
+  const tmp = new THREE.Vector3();
+  const euler = new THREE.Euler();
+  const q = new THREE.Quaternion();
+  const dq = new THREE.Quaternion();
+
   const toss = (onLand: () => void): void => {
-    if (phase !== 0) return;
+    if (flying || restockAt >= 0 || logs.some((l) => l.state === 'falling')) return;
+    let top: LogBody | null = null;
+    for (let i = logs.length - 1; i >= 0; i--) if (logs[i].state === 'pile') { top = logs[i]; break; }
+    if (!top) return;
     group.updateMatrixWorld(true);
-    from.copy(home);
-    to.copy(group.worldToLocal(new THREE.Vector3(0, groundHeight(0, 0) + 0.45, 0)));
-    cb = onLand;
-    phase = 0.0001;
-    timer = 0;
+    const to = group.worldToLocal(new THREE.Vector3(0, groundHeight(0, 0) + 0.45, 0));
+    top.state = 'flying';
+    flying = { log: top, t: 0, from: top.slot.clone(), to, cb: onLand };
   };
+
+  const startRestock = (): void => {
+    logs.forEach((l, i) => {
+      l.state = 'falling';
+      l.delay = Math.floor(i / 3) * 0.28 + (i % 3) * 0.1 + Math.random() * 0.06; // 底层先落，再中层，最后顶上
+      l.y = l.slot.y + 1.1 + Math.random() * 0.9; // 低空
+      l.vy = 0;
+      l.off.set((Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 0.7);
+      l.spinQ.setFromEuler(euler.set(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28));
+      l.omega.set((Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12);
+      l.bounces = 0; l.landed = false;
+      l.obj.visible = false;
+    });
+  };
+
   const update = (_t: number, dt: number): void => {
-    if (phase === 0) return;
-    timer += dt;
-    if (timer < FLIGHT) {
-      const u = timer / FLIGHT;
-      tmp.lerpVectors(from, to, u);
+    dt = Math.min(dt, 0.05);
+    clock += dt;
+    if (flying) {
+      const f = flying;
+      f.t += dt;
+      const u = Math.min(1, f.t / FLIGHT);
+      tmp.lerpVectors(f.from, f.to, u);
       tmp.y += Math.sin(u * Math.PI) * 1.6;
-      spare.position.copy(tmp);
-      spare.rotation.set(u * 3.2, 0.1 + u * 2.4, u * 5.0);
-    } else if (timer < FLIGHT + 2.6) {
-      if (cb) { const f = cb; cb = null; spare.visible = false; f(); }
-    } else {
-      // 复位：新的一根摆回垛上
-      spare.visible = true;
-      spare.position.copy(home);
-      spare.rotation.set(0, 0.1, 0);
-      phase = 0;
+      f.log.obj.position.copy(tmp);
+      f.log.obj.rotation.set(u * 3.2, f.log.yaw + u * 2.4, u * 5.0);
+      if (u >= 1) {
+        f.log.state = 'gone';
+        f.log.obj.visible = false;
+        flying = null;
+        f.cb();
+        if (logs.every((l) => l.state === 'gone')) restockAt = 1.8;
+      }
+    }
+    if (restockAt >= 0) {
+      restockAt -= dt;
+      if (restockAt < 0) { restockAt = -1; startRestock(); }
+    }
+    for (const l of logs) {
+      if (l.state !== 'falling') continue;
+      if (l.delay > 0) { l.delay -= dt; continue; }
+      l.obj.visible = true;
+      l.vy -= 9.8 * dt;
+      l.y += l.vy * dt;
+      l.spinQ.premultiply(dq.setFromEuler(euler.set(l.omega.x * dt, l.omega.y * dt, l.omega.z * dt)));
+      let settled = false;
+      if (l.y <= l.slot.y) {
+        l.y = l.slot.y;
+        if (l.bounces === 0 || l.vy < -1.2) onThud();
+        l.bounces++;
+        l.vy = -l.vy * 0.3;
+        l.omega.multiplyScalar(0.35);
+        if (l.bounces >= 3 || Math.abs(l.vy) < 0.4) { l.vy = 0; settled = true; }
+      }
+      // 离地越高，姿态越接近乱转；落到槽位时姿态与堆里完全对齐
+      const w = THREE.MathUtils.clamp((l.y - l.slot.y) / 0.7, 0, 1);
+      q.copy(l.targetQ).slerp(l.spinQ, w);
+      l.obj.quaternion.copy(q);
+      l.obj.position.set(l.slot.x + l.off.x * w, l.y, l.slot.z + l.off.y * w);
+      if (settled) {
+        l.state = 'pile';
+        l.obj.position.copy(l.slot);
+        l.obj.quaternion.copy(l.targetQ);
+      }
     }
   };
-  group.userData.hit = hit;
-  return { group, update, toss, get busy() { return phase !== 0; } };
+  void clock;
+  return { group, update, toss, get busy() { return flying !== null || restockAt >= 0 || logs.some((l) => l.state === 'falling'); } };
 }

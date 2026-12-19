@@ -56,25 +56,28 @@ export function createRoast(): Roast {
   const bark = makeBark(41);
   const stickMat = new THREE.MeshLambertMaterial({ map: bark.map, color: '#8a6a48', emissive: '#2a1a0e' });
   const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.011, 1, 6).rotateX(Math.PI / 2), stickMat);
-  group.add(stick);
+  const asm = new THREE.Group(); // 整套「棍 + 手套 + 棉花糖 + 火苗」：换新棍时整体滑出 / 滑入画面
+  group.add(asm);
+  asm.add(stick);
   // 握棍的手套
   const glove = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), new THREE.MeshLambertMaterial({ color: '#5a4030', emissive: '#1a0f08' }));
   glove.scale.set(1, 0.9, 1.5);
-  group.add(glove);
+  asm.add(glove);
 
   // 棉花糖：圆柱形的小软垫（胶囊近似），轴线沿棍子方向
   const mmMat = new THREE.MeshLambertMaterial({ color: '#f4efe2', emissive: '#f4efe2', emissiveIntensity: 0.28 });
   const mm = new THREE.Group();
   const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.04, 6, 12).rotateX(Math.PI / 2), mmMat);
   mm.add(body);
-  group.add(mm);
+  asm.add(mm);
   const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTex(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
   flame.visible = false;
   flame.raycast = () => undefined;
-  group.add(flame);
+  asm.add(flame);
 
   const A = new THREE.Vector3(0.34, -0.36, -0.42); // 手的位置
   const REST = new THREE.Vector3(0.02, -0.1, -0.4); // 嘴边
+  const SWAP_OFFSET = new THREE.Vector3(0.5, -0.65, 0.12); // 换棍时棍子滑出的方向（右下）
   const MOUTH = new THREE.Vector3(0, -0.075, -0.2); // 吃的时候送到这里
   const over = new THREE.Vector3();
   const tip = new THREE.Vector3();
@@ -88,7 +91,8 @@ export function createRoast(): Roast {
   let c = 0; // 烤制程度
   let present = true;
   let eatT = -1; // ≥0 吃的动画进行中
-  let regrow = -1; // ≥0 新棉花糖长出来
+  let swap = 0; // 0 正常；1 空棍滑出；2 等待；3 新棍滑入
+  let swapK = 1; // 1 = 棍在画面里
   let wait = 0;
   let showK = 0;
   let sizzle: Sizzle | null = null;
@@ -98,7 +102,7 @@ export function createRoast(): Roast {
 
   const update: Roast['update'] = (dt, t, active, camera, firePoint) => {
     dt = Math.min(dt, 0.05);
-    showK += ((active ? 1 : 0) - showK) * Math.min(1, dt * (active ? 2.2 : 6));
+    showK += ((active ? 1 : 0) - showK) * Math.min(1, dt * (active ? 4 : 6));
     group.visible = showK > 0.02;
     if (!active) {
       holding = false; e = 0; stopSizzle();
@@ -107,7 +111,7 @@ export function createRoast(): Roast {
     group.position.y = -(1 - showK) * 0.45;
 
     // 伸缩：按住 → 1，松开 → 0；吃的时候不能伸
-    const goal = holding && present && eatT < 0 ? 1 : 0;
+    const goal = holding && present && eatT < 0 && swap === 0 ? 1 : 0;
     e += (goal - e) * Math.min(1, dt * (goal > e ? 3.2 : 4.5));
     if (Math.abs(goal - e) < 0.002) e = goal;
     const ee = e * e * (3 - 2 * e);
@@ -125,19 +129,20 @@ export function createRoast(): Roast {
     if (present && hot && holding) {
       c = Math.min(1, c + dt / (c < 0.46 ? 5.0 : c < 0.8 ? 4.2 : 3.0));
     }
-    // 嘴边的"吃"动画 / 新糖长出来
+    // 嘴边的"吃"动画；吃完后空棍滑向右下角画外，伸手"掏"出一根插着新棉花糖的棍子滑回来
     let scale = 1;
     if (eatT >= 0) {
       eatT += dt / 0.55;
       const k = Math.min(1, eatT);
       tip.lerp(MOUTH, k * k * (3 - 2 * k));
       scale = 1 - 0.85 * Math.max(0, (k - 0.35) / 0.65);
-      if (eatT >= 1) { eatT = -1; present = false; wait = 1.0; }
-    } else if (!present) {
-      wait -= dt;
-      if (wait <= 0) { present = true; c = 0; regrow = 0; sfx.fresh(); }
+      if (eatT >= 1) { eatT = -1; present = false; swap = 1; }
     }
-    if (regrow >= 0) { regrow += dt / 0.6; scale = Math.min(1, regrow); scale = 1 - (1 - scale) * (1 - scale); if (regrow >= 1) regrow = -1; }
+    if (swap === 1) { swapK -= dt / 0.5; if (swapK <= 0) { swapK = 0; swap = 2; wait = 0.45; } }
+    else if (swap === 2) { wait -= dt; if (wait <= 0) { swap = 3; present = true; c = 0; sfx.fresh(); } }
+    else if (swap === 3) { swapK += dt / 0.65; if (swapK >= 1) { swapK = 1; swap = 0; } }
+    const sk = swapK * swapK * (3 - 2 * swapK);
+    asm.position.copy(SWAP_OFFSET).multiplyScalar(1 - sk);
 
     // 滋滋声：伸在火上时才有，越焦越尖
     if (active && present && hot && holding) {
@@ -187,7 +192,7 @@ export function createRoast(): Roast {
     release: () => { holding = false; },
     eat: () => {
       // 只有缩回到嘴边、手里有糖、没在吃的时候才能吃
-      if (!present || eatT >= 0 || regrow >= 0 || e > 0.12 || showK < 0.9) return;
+      if (!present || eatT >= 0 || swap !== 0 || e > 0.12 || showK < 0.9) return;
       eatT = 0;
       sfx.eat(eatState);
     },

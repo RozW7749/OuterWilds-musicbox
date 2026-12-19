@@ -3,9 +3,13 @@ import { assetUrl, loadLibrary } from './library';
 import { Player, type PlayerSnapshot } from './player';
 import { Stage } from './scene/stage';
 import { buildWorld, type ViewId, type World } from './scene/world';
+import { createMusicLevel, type MusicLevel } from './audio-level';
 
 /** 3D 场景（初始化失败时为 undefined，播放器照常工作）。 */
 let sceneWorld: World | undefined;
+/** 音乐起伏采样器（播放器就绪后才有）与当前是否在播放 */
+let musicLevel: MusicLevel | undefined;
+let isPlaying = false;
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 
@@ -34,6 +38,7 @@ async function boot(): Promise<void> {
     return;
   }
   const player = new Player(library);
+  musicLevel = createMusicLevel(player.element);
   if (sceneWorld) {
     sceneWorld.setPlaylistNames(library.playlists.map((p) => p.name));
     sceneWorld.events.pickPlaylist = (i) => player.selectPlaylist(i, true);
@@ -118,6 +123,7 @@ async function boot(): Promise<void> {
         return el('li', { className: i === s.trackIndex ? 'active' : '' }, b);
       }));
     }
+    isPlaying = s.playing;
     sceneWorld?.setPlaying(s.playing);
     sceneWorld?.setPlayer({
       title: s.track.title, artist: s.track.artist, playlist: s.playlist.name, lyrics: s.track.lyrics,
@@ -169,7 +175,7 @@ function bootScene(): void {
     wireViewUi(world);
     sceneWorld = world;
     document.body.classList.add('scene-ui');
-    stage.onFrame((t, d) => world.update(t, d));
+    stage.onFrame((t, d) => { world.setMusicLevel(musicLevel ? musicLevel.sample(isPlaying, d) : null); world.update(t, d); });
     stage.start();
   } catch (e) {
     // 没有 WebGL 等情况下，播放器仍然可用
