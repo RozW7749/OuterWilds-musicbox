@@ -488,7 +488,7 @@ export function createNotebook(): Notebook {
   const x = LANDMARKS.notebook.x;
   const z = LANDMARKS.notebook.z;
   g.position.set(x, groundHeight(x, z), z);
-  g.rotation.y = 0.35;
+  g.rotation.y = Math.atan2(-x, -z); // 阅读面（局部 +z）朝向火堆一侧：像是坐在火边的人会翻看的，而不是摆给镜头看的
   shadowed(g);
   text.castShadow = false;
   return { group: g, text, setLog, trackAt, setHoverRow };

@@ -104,7 +104,7 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
   const skyGroup = new THREE.Group();
   skyGroup.add(stars.points, planets.group);
   scene.add(skyGroup);
-  // 极光固定在北面天窗上方，只随机位一起上仰，不跟着歌单滚动偏航（否则锁定远处行星后极光会跑出画面）
+  // 极光固定在北面地平线上方的世界坐标里：不随天球（黄道面）的上仰或偏航移动，抬头看时它留在地平线之上
   const auroraGroup = new THREE.Group();
   auroraGroup.add(createAurora());
   scene.add(auroraGroup);
@@ -138,7 +138,7 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
     main: { pos: V(0.9, 1.7, 10.6), target: V(0.3, 4.6, -1.0), fov: 60, tilt: 0, drift: 0.25 },
     player: { pos: playerPos, target: panelC.clone().add(V(0, -0.3, 0)), fov: 45, tilt: 0, drift: 0.03 },
     playlist: { pos: V(0.2, 1.2, 4.2), target: V(-3.7, 84.1, -51.6), fov: 66, tilt: THREE.MathUtils.degToRad(30), drift: 0.08 },
-    comment: { pos: V(-2.6, 1.7, 4.0), target: V(-3.0, 0.5, 2.8), fov: 38, tilt: 0, drift: 0.03 },
+    comment: { pos: V(-2.05, 1.7, 1.9), target: V(-3.07, 0.5, 2.87), fov: 38, tilt: 0, drift: 0.03 },
   };
   const rig = new CameraRig(views);
   const events: WorldEvents = {};
@@ -305,7 +305,6 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
         scrollCur = smoothDamp(scrollCur, want, rig.view === 'playlist' ? 0.28 : 0.7, Math.min(delta, 0.05));
         skyGroup.rotation.y = THREE.MathUtils.degToRad(scrollCur);
       }
-      auroraGroup.rotation.x = skyGroup.rotation.x;
       skyGroup.updateMatrix();
       skyInv.setFromMatrix4(skyGroup.matrix).transpose();
       planets.update(time, camera, skyGroup);

@@ -77,6 +77,7 @@ export class CameraRig {
     this.cur.fov = THREE.MathUtils.lerp(this.from.fov, this.to.fov, k);
     this.cur.tilt = THREE.MathUtils.lerp(this.from.tilt, this.to.tilt, k);
     const drift = THREE.MathUtils.lerp(this.from.drift, this.to.drift, k);
+    this.cur.drift = drift; // 记下当前实际漂移幅度，下次过渡的起点才与画面一致（此前一直是旧值，起步会跳一下）
 
     camera.position.copy(this.cur.pos);
     camera.position.x += Math.sin(time * 0.17) * drift;
