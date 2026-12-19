@@ -19,3 +19,14 @@ npm run build    # 产物在 dist/
 调试参数：`?shot=1`（冻结时间）、`?ui=0`、`?view=main|player|playlist|comment`、`?cam=x,y,z,tx,ty,tz`、`?on=1`、`?scroll=-100`。
 
 美术规格与审查记录见 `docs/`，各阶段参考截图见 `refs/`。
+
+## 导出工具：从音乐文件夹生成歌单
+
+```
+npm run export "D:\Music"        # 或把文件夹拖到 导出歌单.bat 上
+```
+
+- 根目录下的**一级子文件夹 = 一个歌单**（按名称自然排序，从默认的绿色巨行星开始向右依次映射，最多 10 个）；二级及更深的子文件夹会被忽略。
+- 歌单里只收该文件夹**直接包含**的音频（mp3 / flac / m4a / aac / ogg / opus / wav / wma）。
+- 曲名、歌手、封面、歌词读取自文件标签（即 Windows 资源管理器里显示的信息）；缺失时回退到文件名、同目录的 cover/folder/front/album 图片、同名 .lrc/.txt。
+- 音频复制到 `public/music/`，封面去重后存入 `public/covers/`，结果写入 `public/library.json`；已写的评论按文件路径保留。

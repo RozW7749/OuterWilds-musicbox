@@ -38,15 +38,25 @@ li button { width: 100%; text-align: left; border-color: transparent; }
 li.active button { color: var(--warm); border-color: var(--line); }
 .cover { width: 96px; height: 96px; border-radius: 6px; background: var(--line); object-fit: cover; flex: none; }
 
-/* 镜头系统的提示：悬停标签、返回按钮、底部提示。P5 会换成正式的场景内 UI */
-.tip { position: fixed; z-index: 5; pointer-events: none; padding: 4px 10px; border-radius: 4px; font-size: 13px;
-  background: rgba(14, 20, 36, 0.82); border: 1px solid var(--line); color: var(--warm); transform: translate(14px, -28px);
-  opacity: 0; transition: opacity 0.15s; white-space: nowrap; }
+/* 游戏式提示：左下角按键面板 + 悬停标签 */
+.keys { position: fixed; z-index: 4; left: 22px; bottom: 20px; display: flex; flex-direction: column; gap: 7px; align-items: flex-start;
+  pointer-events: none; font-size: 15px; color: #d6deee; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8); }
+.krow { display: flex; align-items: center; gap: 5px; padding: 3px 12px 3px 6px; border-radius: 3px;
+  background: linear-gradient(90deg, rgba(10, 14, 26, 0.7), rgba(10, 14, 26, 0)); border-left: 2px solid rgba(255, 190, 110, 0.55); }
+.krow kbd { font-weight: 600; font-size: 12px; line-height: 1; font-family: inherit; min-width: 22px; text-align: center; padding: 4px 6px; border-radius: 4px;
+  color: #ffe2b0; background: rgba(22, 30, 50, 0.9); border: 1px solid rgba(255, 200, 130, 0.5); border-bottom-width: 2px;
+  box-shadow: 0 0 8px rgba(255, 170, 80, 0.18); letter-spacing: 0.04em; }
+.klabel { margin-left: 5px; letter-spacing: 0.08em; }
+.ken { margin-left: 4px; font-size: 10px; letter-spacing: 0.2em; color: var(--dim); opacity: 0.8; }
+.krow.back { pointer-events: auto; cursor: pointer; transition: background 0.2s, transform 0.2s; }
+.krow.back:hover { background: linear-gradient(90deg, rgba(255, 170, 80, 0.28), rgba(10, 14, 26, 0)); transform: translateX(3px); }
+.tip { position: fixed; z-index: 5; pointer-events: none; padding: 6px 14px 6px 12px; font-size: 14px; letter-spacing: 0.14em;
+  background: linear-gradient(180deg, rgba(20, 28, 48, 0.9), rgba(10, 14, 26, 0.9)); color: #ffe2b0;
+  border: 1px solid rgba(255, 200, 130, 0.45); border-left: 3px solid #ffb868; border-radius: 3px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.55), 0 0 14px rgba(255, 170, 80, 0.16); text-shadow: 0 0 8px rgba(255, 170, 80, 0.4);
+  transform: translate(16px, -34px); opacity: 0; transition: opacity 0.15s; white-space: nowrap; }
+.tip::before { content: '◆'; font-size: 8px; margin-right: 8px; vertical-align: 2px; color: #ffb868; }
 .tip.on { opacity: 1; }
-.back { position: fixed; z-index: 5; top: 16px; left: 16px; background: rgba(14, 20, 36, 0.78); opacity: 0; pointer-events: none; transition: opacity 0.3s; }
-body[data-view]:not([data-view="main"]) .back { opacity: 1; pointer-events: auto; }
-.hint { position: fixed; z-index: 4; left: 50%; bottom: 14px; transform: translateX(-50%); font-size: 12px; letter-spacing: 0.16em;
-  color: var(--dim); opacity: 0.8; pointer-events: none; white-space: nowrap; }
 #app { transition: opacity 0.4s; }
 /* 场景可用时，播放界面完全由场景承担（全息面板 / 笔记本 / 行星），DOM 面板仅作 WebGL 失败时的后备 */
 body.scene-ui #app { display: none; }

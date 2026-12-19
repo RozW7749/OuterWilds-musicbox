@@ -31,10 +31,14 @@ export class Player {
   private wantPlay = false;
   /** 每次切歌自增；用来丢弃已过期的 play() 结果，防止快速连点导致状态错乱。 */
   private token = 0;
+  /** 用户设定的音量；实际 audio.volume = userVolume × fadeK（淡入淡出时 fadeK 在 0..1 之间变化） */
+  private userVolume = 0.45;
+  private fadeK = 1;
+  private fadeRaf = 0;
 
   constructor(private readonly library: Library) {
     this.audio.preload = 'auto';
-    this.audio.volume = 0.45; // 默认音量：温和，留出空间给场景里的音效
+    this.audio.volume = this.userVolume; // 默认音量：温和，留出空间给场景里的音效
 
     const emit = () => this.emit();
     this.audio.addEventListener('timeupdate', emit);
@@ -69,7 +73,7 @@ export class Player {
       loading: this.loading,
       currentTime: this.audio.currentTime || 0,
       duration: Number.isFinite(d) ? d : 0,
-      volume: this.audio.volume,
+      volume: this.userVolume,
       error: this.error,
     };
   }
@@ -84,14 +88,17 @@ export class Player {
   get element(): HTMLAudioElement { return this.audio; }
 
   async toggle(): Promise<void> {
-    if (this.audio.paused) await this.play(); else this.pause();
+    // 正在淡出（wantPlay 已为 false、音频还没真正暂停）时再点，等于「又想听了」：从当前音量淡回来
+    if (!this.audio.paused && this.wantPlay) this.pause(); else await this.play();
   }
 
   async play(): Promise<void> {
     this.wantPlay = true;
     const my = this.token;
     try {
+      if (this.audio.paused) this.setFade(0); // 从静音起步，再渐强
       await this.audio.play();
+      this.fadeTo(1, 1400);
     } catch (e) {
       if (my !== this.token) return; // 已切歌，忽略旧结果
       if (e instanceof DOMException && e.name === 'AbortError') return;
@@ -105,7 +112,11 @@ export class Player {
 
   pause(): void {
     this.wantPlay = false;
-    this.audio.pause();
+    if (this.audio.paused) return;
+    // 先把界面状态切到「已暂停」，声音用 0.8 秒渐弱，淡完再真正暂停
+    this.playing = false;
+    this.emit();
+    this.fadeTo(0, 800, () => { if (!this.wantPlay) { this.audio.pause(); this.setFade(1); } });
   }
 
   async next(auto = false): Promise<void> {
@@ -143,11 +154,27 @@ export class Player {
     this.emit();
   }
 
-  setVolume(v: number): void { this.audio.volume = Math.min(1, Math.max(0, v)); }
+  setVolume(v: number): void { this.userVolume = Math.min(1, Math.max(0, v)); this.applyVolume(); }
+
+  private applyVolume(): void { this.audio.volume = this.userVolume * this.fadeK * this.fadeK; } // 平方：渐变在听感上更均匀
+  private setFade(k: number): void { cancelAnimationFrame(this.fadeRaf); this.fadeK = k; this.applyVolume(); }
+  private fadeTo(target: number, ms: number, done?: () => void): void {
+    cancelAnimationFrame(this.fadeRaf);
+    const from = this.fadeK;
+    const t0 = performance.now();
+    const step = (now: number): void => {
+      const u = Math.min(1, (now - t0) / (ms * Math.max(0.15, Math.abs(target - from))));
+      this.fadeK = from + (target - from) * u;
+      this.applyVolume();
+      if (u < 1) this.fadeRaf = requestAnimationFrame(step); else done?.();
+    };
+    this.fadeRaf = requestAnimationFrame(step);
+  }
 
   private loadCurrent(autoplay: boolean): void {
     this.token++;
     this.wantPlay = autoplay;
+    if (!autoplay) this.setFade(1);
     const track = this.library.playlists[this.playlistIndex].tracks[this.trackIndex];
     this.error = null;
     this.loading = true;

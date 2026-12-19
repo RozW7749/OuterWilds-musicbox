@@ -144,27 +144,36 @@ async function boot(): Promise<void> {
   player.subscribe(render);
 }
 
-/** 镜头系统的最小界面：悬停提示、返回按钮、各机位的底部提示语。 */
+/** 游戏式操作提示：[按键帽] + 说明，集中在左下角；悬停标签带一个小箭头与发光边。 */
+type Prompt = [keys: string[], label: string, en?: string];
 function wireViewUi(world: World): void {
   const tip = el('div', { className: 'tip' });
-  const back = el('button', { type: 'button', className: 'back' }, '← 返回');
-  const hint = el('div', { className: 'hint' });
-  document.body.append(tip, back, hint);
-  const hints: Record<ViewId, string> = {
-    main: '点击 收音机 · 笔记本 · 篝火 · 天上的行星  ·  空格 播放/暂停  ·  ← → 切歌  ·  M 环境声',
-    player: 'PLAYER · 点击全息面板上的按钮与进度条  —  Esc 返回',
-    get playlist() { return world.hasMore ? 'SELECT · 点击行星选歌单  ·  左右拖动 / 滚轮 / ← → 浏览更多  —  Esc 返回' : 'SELECT · 点击一颗行星选择歌单  —  Esc 返回'; },
-    comment: 'LOG · 点曲目换歌 · 点右侧星星标记喜欢  —  Esc 返回',
-    roast: 'ROAST · 按住左键伸向火堆 · 松开收回 · 收回后按 E 吃掉  —  Esc 返回',
+  const panel = el('div', { className: 'keys' });
+  document.body.append(tip, panel);
+  const ESC: Prompt = [['Esc'], '返回', 'BACK'];
+  const prompts: Record<ViewId, () => Prompt[]> = {
+    main: () => [[['点击'], '收音机 · 笔记本 · 篝火 · 行星'], [['Space'], '播放 / 暂停'], [['←', '→'], '切歌'], [['M'], '环境声']],
+    player: () => [[['点击'], '全息面板按钮 / 进度条'], ESC],
+    playlist: () => [[['点击'], '行星选歌单'], [['←', '→'], world.hasMore ? '浏览更多' : '浏览'], [['滚轮'], '旋转星空'], ESC],
+    comment: () => [[['点击'], '曲目换歌 · 星标喜欢'], ESC],
+    roast: () => [[['按住左键'], '伸向火堆'], [['E'], '吃掉'], ESC],
   };
-  const apply = (id: ViewId): void => { document.body.dataset.view = id; hint.textContent = hints[id]; };
-  apply(world.view);
-  world.events.view = apply;
+  const render = (id: ViewId): void => {
+    document.body.dataset.view = id;
+    panel.replaceChildren(...prompts[id]().map(([keys, label, en]) => {
+      const row = el('div', { className: 'krow' + (label === '返回' ? ' back' : '') },
+        ...keys.map((k) => el('kbd', {}, k)), el('span', { className: 'klabel' }, label));
+      if (en) row.append(el('span', { className: 'ken' }, en));
+      if (label === '返回') row.addEventListener('click', () => world.goTo('main'));
+      return row;
+    }));
+  };
+  render(world.view);
+  world.events.view = render;
   world.events.hover = (label, x, y) => {
     tip.classList.toggle('on', label !== null);
     if (label !== null) { tip.textContent = label; tip.style.left = `${x}px`; tip.style.top = `${y}px`; }
   };
-  back.addEventListener('click', () => world.goTo('main'));
 }
 
 function bootScene(): void {

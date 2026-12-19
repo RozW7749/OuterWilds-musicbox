@@ -58,7 +58,7 @@ const PLANET_VERT = /* glsl */ `
   }`;
 
 const PLANET_FRAG = /* glsl */ `
-  uniform int uKind; uniform float uSeed, uTime, uGain, uRimStrength, uLimb, uHover;
+  uniform int uKind; uniform float uSeed, uTime, uGain, uRimStrength, uLimb, uHover, uBump, uR, uSpec, uDetail;
   uniform vec3 uColA, uColB, uColC, uColD, uRimColor, uSunDir;
   uniform vec2 uSoft;
   varying vec3 vObjN; varying vec3 vWN; varying vec3 vWP; varying vec3 vVN; varying vec3 vVP;
@@ -121,10 +121,32 @@ const PLANET_FRAG = /* glsl */ `
     else if (uKind == 4) albedo = mist(n, lat, lon);
     else albedo = moon(n);
 
-    float ndl = dot(normalize(vWN), uSunDir);
+    // 细节层：高频的明暗起伏，让表面不再是几大块平涂（岩质更重、气态更轻）
+    float det = fbm(n * 3.2 + uSeed * 3.1);
+    albedo *= mix(1.0, 0.86 + 0.28 * det, uDetail);
+
+    // 浮雕：把颜色明度当作高度，用屏幕空间导数扰动法线——山脊、冰缝、云带边缘会被斜射的光勾出立体感
+    vec3 Nw = normalize(vWN);
+    float hgt = dot(albedo, vec3(0.3, 0.5, 0.2)) + det * 0.1;
+    vec3 dpx = dFdx(vWP), dpy = dFdy(vWP);
+    vec3 r1 = cross(dpy, Nw), r2 = cross(Nw, dpx);
+    float dt = dot(dpx, r1);
+    vec3 grad = sign(dt) * (dFdx(hgt) * r1 + dFdy(hgt) * r2);
+    vec3 Nb = normalize(mix(Nw, normalize(abs(dt) * Nw - uBump * uR * grad), 0.3)); // 只取三成力度：导数是 2×2 像素一组算的，力度大了小球上会出现方块噪点
+
+    float ndlGeo = dot(Nw, uSunDir);                         // 几何法线：决定昼夜界线的整体形状
+    float ndl = mix(ndlGeo, dot(Nb, uSunDir), smoothstep(-0.05, 0.3, ndlGeo)); // 浮雕只在受光一侧起作用
     float lit = smoothstep(uSoft.x, uSoft.y, ndl);          // 柔和的明暗交界线
     const vec3 amb = vec3(0.045, 0.055, 0.085);
     vec3 col = albedo * (amb + (vec3(1.0) - amb) * lit);
+    // 晨昏线上一圈暖色的"日落带"（大气散射），让球体有厚度感
+    float tw = exp(-pow((ndlGeo - 0.05) / 0.11, 2.0));
+    col += uRimColor * tw * (0.1 + 0.18 * uRimStrength) * smoothstep(-0.2, 0.3, ndlGeo + 0.3);
+    // 海面的太阳反光
+    vec3 V = normalize(cameraPosition - vWP);
+    float glintMask = 1.0 - smoothstep(0.32, 0.5, hgt);
+    float spec = pow(max(dot(Nb, normalize(uSunDir + V)), 0.0), 48.0) * uSpec * glintMask * lit;
+    col += vec3(1.0, 0.94, 0.82) * spec;
     float mu = clamp(dot(normalize(vVN), normalize(-vVP)), 0.0, 1.0);
     col *= mix(uLimb, 1.0, pow(mu, 0.7));                   // 轻微的临边变暗
     float rim = pow(1.0 - mu, 3.0) * smoothstep(-0.2, 0.5, ndl);
@@ -166,19 +188,26 @@ interface PlanetSpec {
   moon?: boolean;
 }
 
+/** 各类星球的浮雕强度 / 表面细节强度（按 kind：0 气态 1 荒漠 2 海洋 3 冰 4 雾 5 卫星） */
+const BUMP = [0.0, 0.7, 0.2, 0.8, 0.0, 0.9];
+const DETAIL = [0.25, 0.55, 0.3, 0.45, 0.1, 0.5];
+
 export const PLANET_SPECS: PlanetSpec[] = [
+  // 槽位顺序 = 歌单顺序：第 1 个是默认的绿色巨行星，之后依次向右；10 颗在 360° 上均匀分布（相邻 36°）。
+  // 靠近远日（方位 85°）的几颗会呈现月牙相位，所以放轮廓和边缘光最强的；背向远日的几颗是满相。
   { id: 'A', name: 'Halcyon', az: -20, el: 30, diam: 8.5, kind: 0, colors: ['#2f4846', '#4d7566', '#8fa882', '#d6c08a'], rim: '#a8c4b8', rimStrength: 0.5, gain: 1.0, soft: [-0.04, 0.34], limb: 0.65, halo: 0.1, seed: 2.0, moon: true },
   { id: 'B', name: 'Rustmoor', az: 6, el: 29, diam: 3.6, kind: 1, colors: ['#6a4636', '#8a5a42', '#b07a58', '#d8d0c0'], rim: '#c89a78', rimStrength: 0.3, gain: 0.85, soft: [-0.04, 0.34], limb: 0.65, halo: 0.08, seed: 5.0 },
   { id: 'C', name: 'Tidewater', az: 30, el: 32, diam: 4.4, kind: 2, colors: ['#243f52', '#37697a', '#6f9e98', '#cfd8d2'], rim: '#8cc4cc', rimStrength: 0.75, gain: 1.0, soft: [-0.04, 0.34], limb: 0.65, halo: 0.16, seed: 9.0 },
-  { id: 'D', name: 'Frostline', az: -42, el: 20, diam: 2.4, kind: 3, colors: ['#8d9fae', '#b4c4d0', '#d6e2ea', '#5e5048'], rim: '#c4d4e0', rimStrength: 0.0, gain: 0.85, soft: [-0.03, 0.26], limb: 0.75, halo: 0.0, seed: 3.0 },
+  { id: 'H', name: 'Ember', az: -120, el: 24, diam: 7.0, kind: 0, colors: ['#6a3a2a', '#a8643a', '#d89a58', '#f0d8a0'], rim: '#e0a878', rimStrength: 0.45, gain: 1.0, soft: [-0.04, 0.34], limb: 0.65, halo: 0.12, seed: 17.0 },
   { id: 'E', name: 'Mauve', az: 47, el: 31, diam: 5.8, kind: 4, colors: ['#4e4560', '#6e5f7e', '#8d7c9c', '#b09cc0'], rim: '#b8a0c8', rimStrength: 0.22, gain: 1.0, soft: [-0.3, 0.55], limb: 0.8, halo: 0.2, seed: 7.0 },
-  // —— 第二批：在天球上继续向左排开（远离远日方向，所以相位饱满好看），选歌单界面拖动后才会转到眼前（第 6 个歌单起）——
   { id: 'F', name: 'Olivine', az: -68, el: 27, diam: 5.0, kind: 2, colors: ['#33382a', '#5d6a44', '#9aa070', '#d8d0a0'], rim: '#b8c890', rimStrength: 0.5, gain: 1.0, soft: [-0.04, 0.34], limb: 0.65, halo: 0.12, seed: 11.0 },
   { id: 'G', name: 'Slate', az: -94, el: 33, diam: 3.2, kind: 1, colors: ['#3c3a46', '#58566a', '#8a88a0', '#c8c4d0'], rim: '#a09cc0', rimStrength: 0.35, gain: 0.9, soft: [-0.04, 0.34], limb: 0.65, halo: 0.08, seed: 13.0 },
-  { id: 'H', name: 'Ember', az: -120, el: 24, diam: 7.0, kind: 0, colors: ['#6a3a2a', '#a8643a', '#d89a58', '#f0d8a0'], rim: '#e0a878', rimStrength: 0.45, gain: 1.0, soft: [-0.04, 0.34], limb: 0.65, halo: 0.12, seed: 17.0 },
+  { id: 'D', name: 'Frostline', az: -42, el: 20, diam: 2.4, kind: 3, colors: ['#8d9fae', '#b4c4d0', '#d6e2ea', '#5e5048'], rim: '#c4d4e0', rimStrength: 0.0, gain: 0.85, soft: [-0.03, 0.26], limb: 0.75, halo: 0.0, seed: 3.0 },
   { id: 'I', name: 'Glacier', az: -146, el: 30, diam: 2.8, kind: 3, colors: ['#486a70', '#78a0a4', '#b8d4d0', '#3a3836'], rim: '#a8d4d0', rimStrength: 0.0, gain: 0.85, soft: [-0.03, 0.26], limb: 0.75, halo: 0.0, seed: 19.0 },
   { id: 'J', name: 'Dusk', az: -172, el: 22, diam: 4.6, kind: 4, colors: ['#5a3a4a', '#80566a', '#a87c8c', '#d0a8b0'], rim: '#d0a0b0', rimStrength: 0.25, gain: 1.0, soft: [-0.3, 0.55], limb: 0.8, halo: 0.16, seed: 23.0 },
 ];
+// 方位角在 360° 上均分，从绿色巨行星（−20°，默认主视图里的位置）开始向右
+PLANET_SPECS.forEach((sp, i) => { sp.az = ((((-20 + i * 36) + 180) % 360) + 360) % 360 - 180; });
 
 export interface SkyPlanet {
   spec: PlanetSpec;
@@ -201,7 +230,7 @@ export function createPlanets(): Planets {
   const planets: SkyPlanet[] = [];
   const toView = new THREE.Vector3();
 
-  const makeMaterial = (spec: PlanetSpec, kind: number, colors: string[]): { mat: THREE.ShaderMaterial; uniforms: Record<string, THREE.IUniform> } => {
+  const makeMaterial = (spec: PlanetSpec, kind: number, colors: string[], R: number): { mat: THREE.ShaderMaterial; uniforms: Record<string, THREE.IUniform> } => {
     const uniforms: Record<string, THREE.IUniform> = {
       uKind: { value: kind }, uSeed: { value: spec.seed }, uTime: { value: 0 }, uGain: { value: spec.gain },
       uRimStrength: { value: spec.rimStrength }, uLimb: { value: spec.limb }, uHover: { value: 0 },
@@ -209,19 +238,20 @@ export function createPlanets(): Planets {
       uColC: { value: new THREE.Color(colors[2]) }, uColD: { value: new THREE.Color(colors[3] ?? colors[2]) },
       uRimColor: { value: new THREE.Color(spec.rim) }, uSunDir: { value: new THREE.Vector3() },
       uSoft: { value: new THREE.Vector2(spec.soft[0], spec.soft[1]) },
+      uBump: { value: BUMP[kind] }, uDetail: { value: DETAIL[kind] }, uSpec: { value: kind === 2 ? 0.55 : 0 }, uR: { value: R },
     };
     return { mat: new THREE.ShaderMaterial({ uniforms, vertexShader: PLANET_VERT, fragmentShader: PLANET_FRAG, fog: false }), uniforms };
   };
 
   PLANET_SPECS.forEach((spec, i) => {
-    const R = DIST * Math.tan(THREE.MathUtils.degToRad(spec.diam / 2));
+    const R = DIST * Math.tan(THREE.MathUtils.degToRad(Math.max(spec.diam * 1.15, 3.6) / 2)); // 略放大：占天空更多，360° 上的空档显得更满
     const pos = dirFromAzEl(spec.az, spec.el).multiplyScalar(DIST);
     const pg = new THREE.Group();
     pg.position.copy(pos);
     pg.lookAt(0, 0, 0);
     pg.rotateX(THREE.MathUtils.degToRad(22 - i * 4));
     pg.rotateZ(-0.25 + i * 0.12);
-    const { mat, uniforms } = makeMaterial(spec, spec.kind, spec.colors);
+    const { mat, uniforms } = makeMaterial(spec, spec.kind, spec.colors, R);
     const sphere = new THREE.Mesh(new THREE.SphereGeometry(R, 96, 64), mat);
     sphere.renderOrder = -5;
     pg.add(sphere);
@@ -229,7 +259,7 @@ export function createPlanets(): Planets {
     if (spec.moon) {
       // 卫星 Pebble：慢轨道，同一个太阳
       const mR = DIST * Math.tan(THREE.MathUtils.degToRad(0.8));
-      const { mat: mm, uniforms: mu } = makeMaterial({ ...spec, rimStrength: 0, gain: 0.9, limb: 0.75, seed: 1.3 }, 5, ['#8a8480', '#8a8480', '#8a8480', '#8a8480']);
+      const { mat: mm, uniforms: mu } = makeMaterial({ ...spec, rimStrength: 0, gain: 0.9, limb: 0.75, seed: 1.3 }, 5, ['#8a8480', '#8a8480', '#8a8480', '#8a8480'], mR);
       const moon = new THREE.Mesh(new THREE.SphereGeometry(mR, 32, 24), mm);
       moon.renderOrder = -5;
       pg.add(moon);
@@ -261,6 +291,7 @@ export function createPlanets(): Planets {
     qInv.copy(sky.quaternion).invert().multiply(camera.quaternion);
     for (const p of planets) {
       p.uniforms.uTime.value = t;
+      p.sphere.rotation.y = t * (0.006 + (p.spec.seed % 5) * 0.0015); // 缓慢自转：表面特征会随时间移过晨昏线
       (p.uniforms.uSunDir.value as THREE.Vector3).copy(sunWorld);
       const moon = p.group.userData.moon as { mesh: THREE.Mesh; uniforms: Record<string, THREE.IUniform>; R: number } | undefined;
       if (moon) {
