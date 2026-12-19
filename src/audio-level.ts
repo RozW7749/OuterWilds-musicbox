@@ -3,13 +3,19 @@
  * 取低频到中频的能量（鼓点和旋律主体），按近期峰值自适应归一——所以小声的歌也会有起伏，
  * 再叠一点"超出慢速均值"的瞬时量，让节拍有跳动感。第一次播放时才创建 AudioContext（需要用户手势）。
  */
-export interface MusicLevel { sample: (playing: boolean, dt: number) => number | null }
+export interface MusicLevel {
+  sample: (playing: boolean, dt: number) => number | null;
+  /** 短暂压低音乐（场景音效触发时）：depth 为压到的倍数，hold 秒后缓缓恢复 */
+  duck: (depth?: number, hold?: number) => void;
+}
 
 export function createMusicLevel(el: HTMLAudioElement): MusicLevel {
   let ctx: AudioContext | null = null;
   let an: AnalyserNode | null = null;
   let data: Uint8Array<ArrayBuffer> | null = null;
   let failed = false;
+  let gain: GainNode | null = null;
+  let restore: ReturnType<typeof setTimeout> | null = null;
   let peak = 0.15; let slow = 0; let out = 0;
   const init = (): void => {
     try {
@@ -18,12 +24,21 @@ export function createMusicLevel(el: HTMLAudioElement): MusicLevel {
       an = ctx.createAnalyser();
       an.fftSize = 512;
       an.smoothingTimeConstant = 0.55;
+      gain = ctx.createGain();
       src.connect(an);
-      an.connect(ctx.destination);
+      an.connect(gain);
+      gain.connect(ctx.destination);
       data = new Uint8Array(new ArrayBuffer(an.frequencyBinCount));
     } catch { failed = true; }
   };
   return {
+    duck(depth = 0.5, hold = 0.45) {
+      if (!ctx || !gain) return;
+      gain.gain.cancelScheduledValues(ctx.currentTime);
+      gain.gain.setTargetAtTime(depth, ctx.currentTime, 0.03);
+      if (restore) clearTimeout(restore);
+      restore = setTimeout(() => { if (ctx && gain) gain.gain.setTargetAtTime(1, ctx.currentTime, 0.35); }, hold * 1000);
+    },
     sample(playing, dt) {
       if (!playing || failed) { out += (0 - out) * Math.min(1, dt * 3); return playing || out > 0.02 ? out : null; }
       if (!an) init();

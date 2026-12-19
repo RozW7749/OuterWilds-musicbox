@@ -34,7 +34,7 @@ export class Player {
 
   constructor(private readonly library: Library) {
     this.audio.preload = 'auto';
-    this.audio.volume = 0.8;
+    this.audio.volume = 0.45; // 默认音量：温和，留出空间给场景里的音效
 
     const emit = () => this.emit();
     this.audio.addEventListener('timeupdate', emit);

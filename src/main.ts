@@ -4,6 +4,7 @@ import { Player, type PlayerSnapshot } from './player';
 import { Stage } from './scene/stage';
 import { buildWorld, type ViewId, type World } from './scene/world';
 import { createMusicLevel, type MusicLevel } from './audio-level';
+import { hooks as sfxHooks } from './sfx';
 
 /** 3D 场景（初始化失败时为 undefined，播放器照常工作）。 */
 let sceneWorld: World | undefined;
@@ -39,6 +40,8 @@ async function boot(): Promise<void> {
   }
   const player = new Player(library);
   musicLevel = createMusicLevel(player.element);
+  // 场景音效触发时，音乐短暂让路一点（约压到一半），音效就能在歌声里听清
+  sfxHooks.onSfx = () => musicLevel?.duck(0.55, 0.5);
   if (sceneWorld) {
     sceneWorld.setPlaylistNames(library.playlists.map((p) => p.name));
     sceneWorld.events.pickPlaylist = (i) => player.selectPlaylist(i, true);

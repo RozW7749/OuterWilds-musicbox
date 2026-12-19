@@ -207,23 +207,19 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
   let chimeN = 0;
 
   // —— 选歌单界面的左右滑动：整个天球绕竖轴转动，把后面的行星带到眼前 ——
-  // 默认视野里能看到前 5 个槽位；歌单更多时，可以拖动 / 滚轮 / ← → 向右浏览，上限是最后一个有歌单的行星居中偏右
+  // 拖动 / 滚轮 / ← → 可以无限旋转，转满 360° 回到起点（星位总数有限，空位显示「尚无歌单」）
   const slotAz = planets.planets.map((p) => p.spec.az);
-  const FIRST_VISIBLE = 5;
-  let scrollTarget = THREE.MathUtils.clamp(Number(params.get('scroll')) || 0, -200, 0);
+  // 天球可以无限转：转满一圈（360°）回到原来的星球；角度不做上下限，只在选定歌单时取最短路径
+  let scrollTarget = Number(params.get('scroll')) || 0;
   let scrollCur = scrollTarget;
-  /** 可滚动范围 [lo, 0]：lo 为负，把最后一个有歌单的行星带到最左一颗原行星的位置 */
-  const minScroll = (): number => {
-    // 范围始终覆盖全部星位：还没有歌单的行星显示「尚无歌单」，这样拖动永远可用，也提示还有多少空位
-    return Math.min(0, Math.min(...slotAz.slice(FIRST_VISIBLE)) + 42 - 8);
-  };
-  const nudge = (deg: number): void => { scrollTarget = THREE.MathUtils.clamp(scrollTarget + deg, minScroll(), 0); };
+  const nudge = (deg: number): void => { scrollTarget += deg; };
+  const wrap180 = (d: number): number => ((((d + 180) % 360) + 360) % 360) - 180;
   // 选定歌单后，天空停在那颗行星所在的位置（主视图 / 播放器里也保持），不再弹回默认
   let homeScroll = scrollTarget;
   enterPlaylist = () => { scrollTarget = homeScroll; };
   const lockSkyTo =(index: number): void => {
-    const apparent = slotAz[index] + scrollTarget;
-    if (apparent < -32 || apparent > 38) scrollTarget = THREE.MathUtils.clamp(8 - slotAz[index], minScroll(), 0);
+    const apparent = wrap180(slotAz[index] + scrollTarget);
+    if (apparent < -32 || apparent > 38) scrollTarget += wrap180(8 - slotAz[index] - scrollTarget); // 走最短的那一边
     homeScroll = scrollTarget;
   };
   let dragX: number | null = null;

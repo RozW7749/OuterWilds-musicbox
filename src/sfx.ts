@@ -11,7 +11,7 @@ function ac(): AudioContext | null {
     try {
       ctx = new AudioContext();
       master = ctx.createGain();
-      master.gain.value = 0.55;
+      master.gain.value = 0.85;
       master.connect(ctx.destination);
       noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
       const d = noiseBuf.getChannelData(0);
@@ -115,6 +115,9 @@ export const ambience = {
   /** 火势（0..1，添柴后高）：噼啪更密 */
   setFire(v: number): void { fireLevel = Math.min(1, Math.max(0, v)); },
 };
+
+/** 场景音效触发时的回调（用来短暂压低音乐，让音效听得清） */
+export const hooks: { onSfx: (() => void) | null } = { onSfx: null };
 
 export type EatState = 'raw' | 'golden' | 'charred';
 
@@ -226,3 +229,10 @@ export const sfx = {
   /** 新棉花糖递到手里的小声响 */
   fresh(): void { tone('sine', 700, 900, 0, 0.1, 0.05); noise('lowpass', 900, 900, 0.7, 0, 0.06, 0.06); },
 };
+
+// 除了持续的滋滋声，每个一次性的场景音效触发时先通知一下（压低音乐）
+for (const k of Object.keys(sfx) as Array<keyof typeof sfx>) {
+  if (k === 'sizzle') continue;
+  const fn = sfx[k] as (...a: never[]) => void;
+  (sfx as Record<string, unknown>)[k] = (...a: never[]) => { hooks.onSfx?.(); fn.apply(sfx, a); };
+}
