@@ -39,6 +39,15 @@ async function boot(): Promise<void> {
     return;
   }
   const player = new Player(library);
+  // 进入页面自动播放内置曲目；浏览器拦截自动播放时，第一次点击 / 按键后补上（空格与方向键本身就会操作播放，不重复处理）
+  player.startDefault();
+  const unlock = (e: Event): void => {
+    if (e instanceof KeyboardEvent && (e.code === 'Space' || e.key.startsWith('Arrow'))) return;
+    player.gestureStart(e instanceof KeyboardEvent ? 0 : 600);
+    if (!player.isDefault || player.snapshot.playing) { window.removeEventListener('pointerdown', unlock, true); window.removeEventListener('keydown', unlock, true); }
+  };
+  window.addEventListener('pointerdown', unlock, true);
+  window.addEventListener('keydown', unlock, true);
   musicLevel = createMusicLevel(player.element);
   // 场景音效触发时，音乐短暂让路一点（约压到一半），音效就能在歌声里听清
   sfxHooks.onSfx = () => musicLevel?.duck(0.55, 0.5);

@@ -1,4 +1,4 @@
-import { assetUrl, type Library, type Playlist, type Track } from './library';
+import { assetUrl, DEFAULT_PLAYLIST, type Library, type Playlist, type Track } from './library';
 
 export interface PlayerSnapshot {
   playlistIndex: number;
@@ -35,6 +35,10 @@ export class Player {
   private userVolume = 0.45;
   private fadeK = 1;
   private fadeRaf = 0;
+  /** 正在播放内置兜底曲目（不属于任何导入歌单） */
+  private useDefault = false;
+  /** 在此时间之前忽略 toggle：开场首次手势已经替用户启动了播放，随后到达的同一次点击不应再把它暂停 */
+  private ignoreToggleUntil = 0;
 
   constructor(private readonly library: Library) {
     this.audio.preload = 'auto';
@@ -60,8 +64,26 @@ export class Player {
     this.loadCurrent(false);
   }
 
+  private get current(): Playlist {
+    return this.useDefault || this.library.playlists.length === 0 ? DEFAULT_PLAYLIST : this.library.playlists[this.playlistIndex];
+  }
+
+  /** 进入页面时播放内置曲目；被浏览器拦下时保持待播状态，等首次手势再启动。 */
+  startDefault(): void {
+    this.useDefault = true;
+    this.trackIndex = 0;
+    this.loadCurrent(true);
+  }
+  get isDefault(): boolean { return this.useDefault; }
+  /** 首次用户手势：若内置曲目因自动播放限制还没响，就让它响起来。 */
+  gestureStart(guardMs: number): void {
+    if (!this.useDefault || !this.audio.paused || !this.wantPlay) return;
+    this.ignoreToggleUntil = performance.now() + guardMs;
+    void this.play();
+  }
+
   get snapshot(): PlayerSnapshot {
-    const playlist = this.library.playlists[this.playlistIndex];
+    const playlist = this.current;
     const track = playlist.tracks[this.trackIndex];
     const d = this.audio.duration;
     return {
@@ -88,6 +110,7 @@ export class Player {
   get element(): HTMLAudioElement { return this.audio; }
 
   async toggle(): Promise<void> {
+    if (performance.now() < this.ignoreToggleUntil) return;
     // 正在淡出（wantPlay 已为 false、音频还没真正暂停）时再点，等于「又想听了」：从当前音量淡回来
     if (!this.audio.paused && this.wantPlay) this.pause(); else await this.play();
   }
@@ -104,7 +127,7 @@ export class Player {
       if (e instanceof DOMException && e.name === 'AbortError') return;
       this.playing = false;
       this.error = e instanceof DOMException && e.name === 'NotAllowedError'
-        ? '浏览器阻止了自动播放，请点击播放按钮'
+        ? (this.useDefault ? null : '浏览器阻止了自动播放，请点击播放按钮')
         : '播放失败';
       this.emit();
     }
@@ -121,7 +144,7 @@ export class Player {
 
   async next(auto = false): Promise<void> {
     if (!auto) this.skips = 0;
-    const tracks = this.library.playlists[this.playlistIndex].tracks;
+    const tracks = this.current.tracks;
     this.trackIndex = (this.trackIndex + 1) % tracks.length;
     this.loadCurrent(true);
   }
@@ -129,20 +152,21 @@ export class Player {
   async prev(): Promise<void> {
     // 播放超过 3 秒时，"上一首"先回到曲首，与常见播放器行为一致
     if (this.audio.currentTime > 3) { this.seek(0); return; }
-    const tracks = this.library.playlists[this.playlistIndex].tracks;
+    const tracks = this.current.tracks;
     this.trackIndex = (this.trackIndex - 1 + tracks.length) % tracks.length;
     this.loadCurrent(true);
   }
 
   selectPlaylist(index: number, autoplay = true): void {
     if (index < 0 || index >= this.library.playlists.length) return;
+    this.useDefault = false;
     this.playlistIndex = index;
     this.trackIndex = 0;
     this.loadCurrent(autoplay);
   }
 
   selectTrack(index: number, autoplay = true): void {
-    const tracks = this.library.playlists[this.playlistIndex].tracks;
+    const tracks = this.current.tracks;
     if (index < 0 || index >= tracks.length) return;
     this.trackIndex = index;
     this.loadCurrent(autoplay);
@@ -175,7 +199,7 @@ export class Player {
     this.token++;
     this.wantPlay = autoplay;
     if (!autoplay) this.setFade(1);
-    const track = this.library.playlists[this.playlistIndex].tracks[this.trackIndex];
+    const track = this.current.tracks[this.trackIndex];
     this.error = null;
     this.loading = true;
     this.playing = false;
@@ -187,12 +211,12 @@ export class Player {
   }
 
   private onAudioError(): void {
-    const track = this.library.playlists[this.playlistIndex].tracks[this.trackIndex];
+    const track = this.current.tracks[this.trackIndex];
     this.loading = false;
     this.playing = false;
     this.error = `无法加载：${track.title}（${track.file}）`;
     this.emit();
-    const tracks = this.library.playlists[this.playlistIndex].tracks;
+    const tracks = this.current.tracks;
     // 只有用户处于"想听歌"状态才自动跳过；刚打开页面时加载失败不跳，避免乱跳
     if (this.wantPlay && tracks.length > 1 && this.skips < MAX_SKIPS) {
       this.skips++;

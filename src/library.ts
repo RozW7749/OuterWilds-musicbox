@@ -20,6 +20,13 @@ export interface Playlist {
   tracks: Track[];
 }
 
+/** 内置的兜底曲目：进入页面时自动播放，与用户导入的歌单分开存放（public/default/） */
+export const DEFAULT_PLAYLIST: Playlist = {
+  id: 'default',
+  name: '默认曲目',
+  tracks: [{ title: 'Outer Wilds', artist: 'Andrew Prahlow', file: 'default/outer-wilds.mp3', cover: 'default/cover.jpg' }],
+};
+
 export interface Library {
   playlists: Playlist[];
 }
@@ -67,12 +74,12 @@ function parsePlaylist(raw: unknown, index: number): Playlist {
 
 export async function loadLibrary(url = assetUrl('library.json')): Promise<Library> {
   const res = await fetch(url, { cache: 'no-cache' });
+  if (res.status === 404) return { playlists: [] }; // 还没导入过音乐：只有内置曲目
   if (!res.ok) throw new Error(`无法读取 library.json（HTTP ${res.status}）`);
   const raw: unknown = await res.json();
   if (!isRecord(raw) || !Array.isArray(raw.playlists)) {
     throw new Error('library.json 格式错误：缺少 playlists 数组');
   }
   const playlists = raw.playlists.map(parsePlaylist);
-  if (playlists.length === 0) throw new Error('library.json 中没有任何歌单');
   return { playlists };
 }
