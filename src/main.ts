@@ -139,7 +139,7 @@ async function boot(): Promise<void> {
     dur.textContent = fmt(s.duration);
     if (!seeking) seek.value = s.duration > 0 ? String(Math.round((s.currentTime / s.duration) * 1000)) : '0';
     vol.value = String(Math.round(s.volume * 100));
-    document.title = s.playing ? `${s.track.title} · musicbox` : 'musicbox';
+    document.title = s.playing ? `${s.track.title} · OuterWilds-Musicbox` : 'OuterWilds-Musicbox';
   };
   player.subscribe(render);
 }

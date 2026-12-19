@@ -540,6 +540,11 @@ export function createNotebook(): Notebook {
     ctx.globalAlpha = log.comment && log.comment.trim() ? 1 : 0.4;
     wrap(ctx, body, 400).slice(0, 7).forEach((l, i) => ctx.fillText(l, 560, 70 + i * 66));
     ctx.globalAlpha = 1;
+    // 署名水印：右页右下角固定位置
+    ctx.save();
+    ctx.font = font(26); ctx.textAlign = 'right'; ctx.globalAlpha = 0.42;
+    ctx.fillText('@RozW7749', 964, 592);
+    ctx.restore();
     tex.needsUpdate = true;
   };
   /** 命中测试：uv → 曲目序号（没点到曲目行返回 -1） */
