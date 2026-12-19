@@ -1,0 +1,53 @@
+:root {
+  --bg: #070b16;
+  --panel: #0e1424;
+  --line: #1d2640;
+  --text: #d9dce8;
+  --dim: #7c849c;
+  --warm: #ffb25c;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+  font-family: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; }
+
+#stage { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+body { overflow: hidden; }
+
+/* 临时界面：浮在 3D 场景上，仅用于验证播放功能，P5 会被场景内 UI 取代 */
+#app { position: fixed; left: 16px; bottom: 16px; width: min(420px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px); overflow: auto; padding: 0; opacity: 0.92; }
+#app .card { background: rgba(14, 20, 36, 0.78); backdrop-filter: blur(6px); }
+body.no-ui #app { display: none; }
+h1 { font-size: 18px; letter-spacing: 0.2em; color: var(--warm); margin: 0 0 16px; font-weight: 500; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+.now-title { font-size: 20px; margin: 0 0 4px; }
+.now-artist { color: var(--dim); margin: 0 0 12px; }
+.row { display: flex; align-items: center; gap: 10px; }
+button { background: transparent; color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+  padding: 8px 14px; cursor: pointer; font: inherit; }
+button:hover { border-color: var(--warm); color: var(--warm); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--warm); outline-offset: 2px; }
+input[type="range"] { accent-color: var(--warm); }
+#seek { flex: 1; }
+.time { color: var(--dim); font-variant-numeric: tabular-nums; min-width: 40px; }
+.err { color: #ff8a7a; min-height: 1.4em; margin: 8px 0 0; font-size: 14px; }
+.comment { color: var(--dim); font-size: 14px; margin: 8px 0 0; white-space: pre-wrap; }
+select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px; font: inherit; width: 100%; }
+ol { list-style: none; margin: 12px 0 0; padding: 0; }
+li button { width: 100%; text-align: left; border-color: transparent; }
+li.active button { color: var(--warm); border-color: var(--line); }
+.cover { width: 96px; height: 96px; border-radius: 6px; background: var(--line); object-fit: cover; flex: none; }
+
+/* 镜头系统的提示：悬停标签、返回按钮、底部提示。P5 会换成正式的场景内 UI */
+.tip { position: fixed; z-index: 5; pointer-events: none; padding: 4px 10px; border-radius: 4px; font-size: 13px;
+  background: rgba(14, 20, 36, 0.82); border: 1px solid var(--line); color: var(--warm); transform: translate(14px, -28px);
+  opacity: 0; transition: opacity 0.15s; white-space: nowrap; }
+.tip.on { opacity: 1; }
+.back { position: fixed; z-index: 5; top: 16px; left: 16px; background: rgba(14, 20, 36, 0.78); opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+body[data-view]:not([data-view="main"]) .back { opacity: 1; pointer-events: auto; }
+.hint { position: fixed; z-index: 4; left: 50%; bottom: 14px; transform: translateX(-50%); font-size: 12px; letter-spacing: 0.16em;
+  color: var(--dim); opacity: 0.8; pointer-events: none; white-space: nowrap; }
+#app { transition: opacity 0.4s; }
+/* 场景可用时，播放界面完全由场景承担（全息面板 / 笔记本 / 行星），DOM 面板仅作 WebGL 失败时的后备 */
+body.scene-ui #app { display: none; }
+button { white-space: nowrap; }

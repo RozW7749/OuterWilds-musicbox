@@ -1,0 +1,32 @@
+{
+  "playlists": [
+    {
+      "id": "demo",
+      "name": "Outer Wilds",
+      "planet": { "color": "#5b8a6b", "feature": "ring" },
+      "tracks": [
+        {
+          "title": "Outer Wilds",
+          "artist": "Andrew Prahlow",
+          "file": "music/Andrew Prahlow - Outer Wilds.mp3",
+          "cover": "covers/Outer Wilds.jpg",
+          "comment": "生活"
+        },
+        {
+          "title": "14.3 Billion Years",
+          "artist": "Andrew Prahlow",
+          "file": "music/Andrew Prahlow - 14.3 Billion Years.mp3",
+          "cover": "covers/Outer Wilds.jpg",
+          "comment": ""
+        },
+        {
+          "title": "Travelers",
+          "artist": "Andrew Prahlow",
+          "file": "music/Andrew Prahlow - Travelers.mp3",
+          "cover": "covers/Outer Wilds.jpg",
+          "comment": ""
+        }
+      ]
+    }
+  ]
+}

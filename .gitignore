@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.log
+
+# 音乐与封面涉及版权，默认不提交到公开仓库
+public/music/*
+public/covers/*
+!public/music/README.md
+!public/covers/README.md

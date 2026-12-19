@@ -1,0 +1,287 @@
+import * as THREE from 'three';
+import { PALETTE } from './palette';
+import { createStars, createSkyDome } from './sky';
+import { createPlanets } from './planets';
+import { createTerrain, createPebbles, groundHeight } from './terrain';
+import { createForest } from './forest';
+import { createUndergrowth } from './undergrowth';
+import { createCampfire } from './camp';
+import { createFireFx, createGroundMist } from './fx';
+import { windTime } from './foliage';
+import { createTower } from './tower';
+import { createCabin } from './cabin';
+import { createSeatLogs, createPerson, createNotebook, type NotebookLog } from './props';
+import { createRadio } from './radio';
+import { createNature } from './nature';
+import { createScrapDecor, createCabinScrap, createPlanetMobile } from './scrap';
+import { createHologram, type HoloState } from './hologram';
+import { CameraRig, type View, type ViewId } from './rig';
+
+export type { ViewId } from './rig';
+
+/** 场景向界面层发出的事件（界面层赋值即可订阅）。 */
+export interface WorldEvents {
+  /** 机位切换 */
+  view?: (id: ViewId) => void;
+  /** 指针悬停在可交互物体上：label 为提示文字，坐标为屏幕像素；移开时 label 为 null */
+  hover?: (label: string | null, x: number, y: number) => void;
+  /** 在选歌单机位点击了一颗有歌单的行星 */
+  pickPlaylist?: (index: number) => void;
+  /** 在笔记本上点了曲目表的某一行 */
+  pickTrack?: (index: number) => void;
+  /** 全息面板上的控件操作；frac 为 seek / volume 的 0..1 比例 */
+  player?: (action: 'toggle' | 'prev' | 'next' | 'seek' | 'volume', frac?: number) => void;
+}
+
+export interface World {
+  update: (time: number, delta: number) => void;
+  /** 播放状态：收音机会随之亮起、扩散声波 */
+  setPlaying: (playing: boolean) => void;
+  /** 全息面板显示的当前播放信息 */
+  setPlayer: (s: HoloState) => void;
+  /** 笔记本：当前歌单的曲目表 + 本曲评语 */
+  setLog: (log: NotebookLog) => void;
+  /** 歌单名按顺序对应五颗行星；超出的行星显示为"尚无歌单"且不可点击 */
+  setPlaylistNames: (names: string[]) => void;
+  goTo: (id: ViewId) => void;
+  /** 歌单多于一屏，选歌单界面可以左右滑动 */
+  readonly hasMore: boolean;
+  readonly view: ViewId;
+  events: WorldEvents;
+}
+type Target = { kind: 'radio' | 'notebook' | 'holo' } | { kind: 'planet'; index: number };
+
+export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, pixelRatio: number, dom: HTMLElement): World {
+  // 光：冷蓝环境光很弱，火是唯一的暖色主光
+  scene.add(new THREE.HemisphereLight(PALETTE.hemiSky, PALETTE.hemiGround, 1.9));
+  // "星光"：模拟星空漫射下来的冷蓝弱光，让林间的树干和雾气能被分辨
+  const moon = new THREE.DirectionalLight(PALETTE.moon, 1.0);
+  moon.position.set(25, 55, 40);
+  scene.add(moon);
+
+  scene.add(createSkyDome());
+  scene.add(createTerrain());
+  scene.add(createPebbles());
+  scene.add(createForest());
+  scene.add(createUndergrowth());
+  const mist = createGroundMist();
+  scene.add(mist.points);
+
+  const campfire = createCampfire();
+  scene.add(campfire.group);
+  const fireFx = createFireFx();
+  fireFx.group.position.y = groundHeight(0, 0);
+  scene.add(fireFx.group);
+
+  const cabin = createCabin();
+  scene.add(cabin.group);
+  const tower = createTower(17, -17);
+  scene.add(tower.group);
+  scene.add(createSeatLogs());
+  const person = createPerson();
+  scene.add(person.group);
+  const radio = createRadio();
+  scene.add(radio.group);
+  scene.updateMatrixWorld(true);
+  scene.add(createScrapDecor(radio.group.position).group);
+  const nature = createNature();
+  scene.add(nature.group);
+  cabin.group.add(createCabinScrap());
+  const mobile = createPlanetMobile();
+  mobile.group.position.set(-1.1, 3.62, 4.65);
+  cabin.group.add(mobile.group);
+  const params = new URLSearchParams(location.search);
+  const forcePlay = params.get('on') === '1'; // 调试：?on=1 强制显示播放状态
+  let playing = forcePlay;
+  const notebook = createNotebook();
+  scene.add(notebook.group);
+
+  // 天球：星空 + 五颗原创行星同在一个组里，选歌单机位时整体绕 x 轴上扬，相位与远日方向一起转
+  const stars = createStars(pixelRatio);
+  const planets = createPlanets();
+  const skyGroup = new THREE.Group();
+  skyGroup.add(stars.points, planets.group);
+  scene.add(skyGroup);
+
+  // 全息面板：升在收音机发射器上方，面朝播放机位
+  scene.updateMatrixWorld(true);
+  const anchorW = radio.group.localToWorld(radio.anchor.clone());
+  const holo = createHologram();
+  holo.group.position.copy(anchorW);
+  scene.add(holo.group);
+  const panelC = anchorW.clone().add(new THREE.Vector3(0, 0.9, 0));
+  const awayDir = new THREE.Vector3(0.9, 0, 5.4).sub(new THREE.Vector3(anchorW.x, 0, anchorW.z)).normalize();
+  const playerPos = panelC.clone().addScaledVector(awayDir, 2.9).add(new THREE.Vector3(0, -0.2, 0));
+  holo.group.rotation.y = Math.atan2(awayDir.x, awayDir.z);
+
+  // —— 机位 ——
+  const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
+  const views: Record<ViewId, View> = {
+    main: { pos: V(0.7, 1.4, 8.7), target: V(0.3, 2.6, 0), fov: 60, tilt: 0, drift: 0.25 },
+    player: { pos: playerPos, target: panelC.clone().add(V(0, -0.3, 0)), fov: 45, tilt: 0, drift: 0.03 },
+    playlist: { pos: V(0.2, 1.2, 4.2), target: V(-3.7, 84.1, -51.6), fov: 66, tilt: THREE.MathUtils.degToRad(30), drift: 0.08 },
+    comment: { pos: V(-2.3, 1.7, 3.2), target: V(-2.7, 0.5, 2.0), fov: 38, tilt: 0, drift: 0.03 },
+  };
+  const rig = new CameraRig(views);
+  const events: WorldEvents = {};
+  rig.onChange = (id) => events.view?.(id);
+  const startView = params.get('view') as ViewId | null;
+  rig.snap(startView && startView in views ? startView : 'main');
+
+  // —— 可交互物体：收音机/全息面板 → 播放器；笔记本 → 曲目表与评语；行星 → 选歌单 ——
+  // 发光的叠加面片（光晕、声波）不参与拾取，免得空处也能点中收音机
+  radio.group.traverse((o) => {
+    const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+    if (m && m.blending === THREE.AdditiveBlending) o.raycast = () => undefined;
+  });
+  const pickables = new Map<THREE.Object3D, Target>();
+  pickables.set(radio.group, { kind: 'radio' });
+  pickables.set(notebook.group, { kind: 'notebook' });
+  pickables.set(holo.panel, { kind: 'holo' });
+  planets.planets.forEach((p, i) => pickables.set(p.sphere, { kind: 'planet', index: i }));
+  const roots = [...pickables.keys()];
+  let playlistNames: string[] = [];
+
+  // —— 选歌单界面的左右滑动：整个天球绕竖轴转动，把后面的行星带到眼前 ——
+  // 默认视野里能看到前 5 个槽位；歌单更多时，可以拖动 / 滚轮 / ← → 向右浏览，上限是最后一个有歌单的行星居中偏右
+  const slotAz = planets.planets.map((p) => p.spec.az);
+  const FIRST_VISIBLE = 5;
+  let scrollTarget = THREE.MathUtils.clamp(Number(params.get('scroll')) || 0, -200, 0);
+  let scrollCur = scrollTarget;
+  /** 可滚动范围 [lo, 0]：lo 为负，把最后一个有歌单的行星带到最左一颗原行星的位置 */
+  const minScroll = (): number => {
+    // 范围始终覆盖全部星位：还没有歌单的行星显示「尚无歌单」，这样拖动永远可用，也提示还有多少空位
+    return Math.min(0, Math.min(...slotAz.slice(FIRST_VISIBLE)) + 42 - 8);
+  };
+  const nudge = (deg: number): void => { scrollTarget = THREE.MathUtils.clamp(scrollTarget + deg, minScroll(), 0); };
+  let dragX: number | null = null;
+  dom.addEventListener('pointerdown', (e) => { dragX = e.clientX; });
+  dom.addEventListener('pointermove', (e) => {
+    if (dragX === null || (e.buttons & 1) === 0) { dragX = null; return; }
+    if (rig.view === 'playlist') nudge(-(e.clientX - dragX) * 0.07);
+    dragX = e.clientX;
+  });
+  window.addEventListener('pointerup', () => { dragX = null; });
+  dom.addEventListener('wheel', (e) => { if (rig.view === 'playlist') { e.preventDefault(); nudge(-(e.deltaY + e.deltaX) * 0.04); } }, { passive: false });
+
+  const ray = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  interface Pick { target: Target; uv?: THREE.Vector2; object: THREE.Object3D }
+  const pickAt = (clientX: number, clientY: number): Pick | null => {
+    const r = dom.getBoundingClientRect();
+    ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    // 全息面板只在主/播放机位可点（其余机位它是隐藏的）
+    const hit = ray.intersectObjects(roots, true).find((h) => h.object !== holo.panel || holo.group.visible);
+    if (!hit) return null;
+    for (let o: THREE.Object3D | null = hit.object; o; o = o.parent) {
+      const t = pickables.get(o);
+      if (t) return { target: t, uv: hit.uv, object: hit.object };
+    }
+    return null;
+  };
+  /** 当前机位下这个目标能做什么：返回提示文字与点击动作；不可交互返回 null。 */
+  const actionFor = (p: Pick): { label: string; run: () => void } | null => {
+    const t = p.target;
+    const v = rig.view;
+    if (t.kind === 'planet') {
+      const has = t.index < playlistNames.length;
+      if (v === 'playlist') return has ? { label: playlistNames[t.index], run: () => { events.pickPlaylist?.(t.index); rig.go('player'); } } : { label: '尚无歌单', run: () => undefined };
+      return v === 'main' ? { label: '选歌单', run: () => rig.go('playlist') } : null;
+    }
+    if (t.kind === 'holo') {
+      if (v === 'main') return { label: '播放器', run: () => rig.go('player') };
+      if (v !== 'player' || !p.uv) return null;
+      const h = holo.hit(p.uv);
+      if (!h) return null;
+      return { label: h.label, run: () => events.player?.(h.id, h.value) };
+    }
+    if (t.kind === 'notebook') {
+      if (v === 'main') return { label: '笔记本 · 曲目与评语', run: () => rig.go('comment') };
+      if (v !== 'comment' || p.object !== notebook.text || !p.uv) return null;
+      const row = notebook.trackAt(p.uv);
+      return row >= 0 ? { label: '翻到这首', run: () => events.pickTrack?.(row) } : null;
+    }
+    return v === 'main' ? { label: '收音机 · 播放器', run: () => rig.go('player') } : null;
+  };
+  let hovered: Target | null = null;
+  const setHover = (p: Pick | null, x: number, y: number): void => {
+    const a = p ? actionFor(p) : null;
+    dom.style.cursor = a ? 'pointer' : '';
+    hovered = a && p ? p.target : null;
+    const hh = p && a && p.target.kind === 'holo' && rig.view === 'player' && p.uv ? holo.hit(p.uv) : null;
+    holo.setHover(hh ? hh.id : null);
+    notebook.setHoverRow(p && a && p.target.kind === 'notebook' && rig.view === 'comment' && p.uv ? notebook.trackAt(p.uv) : -1);
+    events.hover?.(a ? a.label : null, x, y);
+  };
+  dom.addEventListener('pointermove', (e) => setHover(pickAt(e.clientX, e.clientY), e.clientX, e.clientY));
+  dom.addEventListener('pointerleave', () => setHover(null, 0, 0));
+  let downAt: [number, number] | null = null;
+  dom.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
+  dom.addEventListener('pointerup', (e) => {
+    if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 6) { downAt = null; return; }
+    downAt = null;
+    const p = pickAt(e.clientX, e.clientY);
+    const a = p ? actionFor(p) : null;
+    if (a) { a.run(); if (rig.view !== 'player' && rig.view !== 'comment') setHover(null, 0, 0); }
+    else if (rig.view !== 'main' && !p) rig.go('main'); // 点空白处返回
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') rig.go('main');
+    else if (rig.view === 'playlist' && e.key === 'ArrowRight') nudge(-14);
+    else if (rig.view === 'playlist' && e.key === 'ArrowLeft') nudge(14);
+  });
+  // 调试：?cam=x,y,z,tx,ty,tz 固定机位，用于近距离检查美术细节
+  const camParam = params.get('cam')?.split(',').map(Number);
+  const debugCam = camParam && camParam.length === 6 && camParam.every(Number.isFinite) ? camParam : null;
+  const hoverK = new Map<number, number>();
+  return {
+    update(time, delta) {
+      campfire.update(time);
+      windTime.value = time;
+      // 粒子大小的透视系数：视口像素高度 / (2·tan(fov/2))
+      const px = (window.innerHeight * pixelRatio) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+      fireFx.update(time, px);
+      mist.update(time, px);
+      cabin.update(time, px);
+      tower.update(time);
+      person.update(time);
+      radio.update(time, playing);
+      mobile.update(time);
+      nature.update(time);
+      holo.update(time);
+      const inPlayer = rig.view === 'player';
+      holo.group.visible = rig.view === 'main' || inPlayer;
+      const hs = holo.group.scale.x + ((inPlayer ? 1 : 0.34) - holo.group.scale.x) * Math.min(1, delta * 5);
+      holo.group.scale.setScalar(hs);
+      stars.update(time);
+      // 行星悬停：边缘光增强 + 略微放大
+      planets.planets.forEach((p, i) => {
+        const want = hovered && hovered.kind === 'planet' && hovered.index === i ? 1 : 0;
+        const k = (hoverK.get(i) ?? 0) + (want - (hoverK.get(i) ?? 0)) * Math.min(1, delta * 8);
+        hoverK.set(i, k);
+        p.uniforms.uHover.value = k;
+        p.group.scale.setScalar(1 + 0.04 * k);
+      });
+      if (debugCam) {
+        skyGroup.rotation.x = 0;
+        camera.position.set(debugCam[0], debugCam[1], debugCam[2]);
+        camera.lookAt(debugCam[3], debugCam[4], debugCam[5]);
+      } else {
+        rig.update(delta, time, camera, skyGroup);
+        const want = rig.view === 'playlist' ? scrollTarget : 0;
+        scrollCur += (want - scrollCur) * Math.min(1, delta * (rig.view === 'playlist' ? 6 : 2.5));
+        skyGroup.rotation.y = THREE.MathUtils.degToRad(scrollCur);
+      }
+      planets.update(time, camera, skyGroup);
+    },
+    setPlaying: (p) => { playing = p || forcePlay; },
+    setPlayer: holo.setState,
+    setLog: notebook.setLog,
+    setPlaylistNames: (names) => { playlistNames = names;  },
+    get hasMore() { return true; },
+    goTo: (id) => rig.go(id),
+    get view() { return rig.view; },
+    events,
+  };
+}
