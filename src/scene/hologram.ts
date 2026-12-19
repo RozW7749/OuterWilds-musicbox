@@ -61,6 +61,10 @@ const fmt = (s: number): string => {
   return `${Math.floor(s / 60)}:${Math.floor(s % 60).toString().padStart(2, '0')}`;
 };
 
+/** 组原点放在发射器镜片上（锚点下方这么多）；面板中心相对原点的高度 */
+export const HOLO_LENS_DROP = 0.286;
+export const HOLO_PANEL_Y = 0.9 + HOLO_LENS_DROP;
+
 export interface Hologram {
   group: THREE.Group;
   /** 命中测试用的面板网格 */
@@ -117,6 +121,30 @@ export function createHologram(): Hologram {
     ctx.strokeStyle = CYAN; ctx.globalAlpha = 0.55; ctx.lineWidth = 2;
     brackets(10, 10, W - 20, H - 20, 34);
     ctx.globalAlpha = 1;
+
+    // ── 装饰：上下刻度尺、列分隔线、歌词区点阵、音频条 ──
+    ctx.save();
+    ctx.strokeStyle = CYAN; ctx.fillStyle = CYAN; ctx.lineWidth = 1.5;
+    ctx.globalAlpha = 0.3;
+    ctx.beginPath();
+    for (let x = 40; x <= 984; x += 16) {
+      const long = (x - 40) % 64 === 0;
+      ctx.moveTo(x, 22); ctx.lineTo(x, long ? 31 : 27);
+      ctx.moveTo(x, 490); ctx.lineTo(x, long ? 481 : 485);
+    }
+    ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(380, 56); ctx.lineTo(380, 480); ctx.stroke();
+    for (let y = 56; y <= 480; y += 53) { ctx.fillRect(377, y - 1, 6, 2); }
+    ctx.globalAlpha = 0.16;
+    for (let x = COL; x <= COL + COLW; x += 32) for (let y = 200; y <= 336; y += 34) ctx.fillRect(x - 1, y - 1, 2.5, 2.5);
+    // 音频条：只用来装饰，高度随播放秒数起伏
+    ctx.globalAlpha = state.playing ? 0.75 : 0.3;
+    const sec = Math.floor(state.current);
+    for (let i = 0; i < 12; i++) {
+      const hgt = 4 + 14 * Math.abs(Math.sin(i * 1.7 + sec * (state.playing ? 2.1 : 0)));
+      ctx.fillRect(COL + COLW - 12 * 6 - 4 + i * 6 - (state.loading ? 120 : 0), 52 - hgt, 3, hgt);
+    }
+    ctx.restore();
 
     // ── 左栏：封面 + 歌单 ──
     const cx = 40, cy = 56, cs = 320;
@@ -217,7 +245,7 @@ export function createHologram(): Hologram {
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
     }),
   );
-  panel.position.y = 0.9;
+  panel.position.y = HOLO_PANEL_Y;
   panel.renderOrder = 10;
 
   // 发射器镜片到面板底边之间的光束：一个开口的锥筒，根部收在镜片上（镜片在锚点下方 0.286），向上渐隐
@@ -225,22 +253,34 @@ export function createHologram(): Hologram {
   bc.width = 4; bc.height = 128;
   const bx = bc.getContext('2d')!;
   const bg = bx.createLinearGradient(0, 128, 0, 0);
-  bg.addColorStop(0, 'rgba(150,240,225,0.5)');
-  bg.addColorStop(0.3, 'rgba(127,224,208,0.14)');
+  bg.addColorStop(0, 'rgba(150,240,225,0.55)');
+  bg.addColorStop(0.3, 'rgba(127,224,208,0.16)');
   bg.addColorStop(1, 'rgba(127,224,208,0.03)');
   bx.fillStyle = bg; bx.fillRect(0, 0, 4, 128);
   const beamTex = new THREE.CanvasTexture(bc);
   const beamMat = new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
   const group = new THREE.Group();
-  const BEAM_BOT = -0.29, BEAM_TOP = 0.36;
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.1, BEAM_TOP - BEAM_BOT, 28, 1, true), beamMat);
-  beam.position.y = (BEAM_TOP + BEAM_BOT) / 2;
+  // 投影光幕：根部是镜片上的小圆，向上展开成与面板下沿等宽的扁椭圆，光从点光源「投」出平面屏幕
+  const BEAM_H = HOLO_PANEL_Y - 0.55; // 面板下沿
+  const SEG = 40;
+  const pos: number[] = []; const uvs: number[] = []; const idx: number[] = [];
+  for (let i = 0; i <= SEG; i++) {
+    const a = (i / SEG) * Math.PI * 2;
+    pos.push(Math.cos(a) * 0.1, 0, Math.sin(a) * 0.1, Math.cos(a) * 0.62, BEAM_H, Math.sin(a) * 0.03);
+    uvs.push(i / SEG, 0, i / SEG, 1);
+    if (i < SEG) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+  }
+  const beamGeo = new THREE.BufferGeometry();
+  beamGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  beamGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  beamGeo.setIndex(idx);
+  const beam = new THREE.Mesh(beamGeo, beamMat);
   beam.raycast = () => undefined;
   beam.renderOrder = 9;
   group.add(beam);
   // 镜片上的一圈亮环，把光束根部「钉」在发射器上
   const foot = new THREE.Mesh(new THREE.RingGeometry(0.05, 0.12, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#8ff0e0', transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-  foot.position.y = BEAM_BOT + 0.004;
+  foot.position.y = 0.004;
   foot.raycast = () => undefined;
   group.add(foot);
   group.add(panel);

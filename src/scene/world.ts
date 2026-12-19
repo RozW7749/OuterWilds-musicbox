@@ -18,7 +18,7 @@ import { createSeatLogs, createPerson, createNotebook, type NotebookLog } from '
 import { createRadio } from './radio';
 import { createNature } from './nature';
 import { createScrapDecor, createCabinScrap, createPlanetMobile } from './scrap';
-import { createHologram, type HoloState } from './hologram';
+import { createHologram, HOLO_LENS_DROP, HOLO_PANEL_Y, type HoloState } from './hologram';
 import { postFx } from './stage';
 import { CameraRig, type View, type ViewId } from './rig';
 
@@ -153,7 +153,7 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
   scene.updateMatrixWorld(true);
   const anchorW = radio.group.localToWorld(radio.anchor.clone());
   const holo = createHologram();
-  holo.group.position.copy(anchorW);
+  holo.group.position.copy(anchorW).y -= HOLO_LENS_DROP; // 原点在发射器镜片上：缩放时光束根部不会离开发射器
   scene.add(holo.group);
   const panelC = anchorW.clone().add(new THREE.Vector3(0, 0.9, 0));
   const awayDir = new THREE.Vector3(0.9, 0, 5.4).sub(new THREE.Vector3(anchorW.x, 0, anchorW.z)).normalize();
@@ -427,7 +427,7 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
       postFx.fire.set(0, 1.1, 0, 2.6 * flick * (1 + campfire.flareK * 0.7) * (0.6 + 0.4 * campfire.musicK));
       postFx.lamp.set(lampW.x, lampW.y, lampW.z, 1.6);
       const inMain = rig.view === 'main';
-      holoW.copy(holo.group.position).y += 0.9 * holo.group.scale.x;
+      holoW.copy(holo.group.position).y += HOLO_PANEL_Y * holo.group.scale.x;
       postFx.holo.set(holoW.x, holoW.y, holoW.z, inPlayer ? 1.4 : inMain ? 0.35 : 0);
       planets.planets[0].group.getWorldPosition(postFx.rayWorld);
       postFx.rayStrength = THREE.MathUtils.lerp(postFx.rayStrength, inMain ? 2.2 : rig.view === 'playlist' ? 0.5 : 0, Math.min(1, delta * 1.6));

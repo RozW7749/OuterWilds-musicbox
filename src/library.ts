@@ -57,11 +57,15 @@ function parsePlaylist(raw: unknown, index: number): Playlist {
   const planet = isRecord(raw.planet) && typeof raw.planet.color === 'string'
     ? { color: raw.planet.color, feature: typeof raw.planet.feature === 'string' ? raw.planet.feature : undefined }
     : undefined;
+  const tracks = raw.tracks.map((t, i) => parseTrack(t, `${where}.tracks[${i}]`));
+  // 没有封面的曲目借用同歌单里第一张可用的封面（常见于只有部分文件内嵌封面）
+  const shared = tracks.find((t) => t.cover)?.cover;
+  if (shared) for (const t of tracks) t.cover ??= shared;
   return {
     id: typeof raw.id === 'string' ? raw.id : `playlist-${index}`,
     name: raw.name,
     planet,
-    tracks: raw.tracks.map((t, i) => parseTrack(t, `${where}.tracks[${i}]`)),
+    tracks,
   };
 }
 
