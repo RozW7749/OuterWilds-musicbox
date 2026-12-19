@@ -86,12 +86,12 @@ export function createStars(pixelRatio: number): { points: THREE.Points; update:
 /** 夜空穹顶：天顶近黑，向地平线渐变为靛蓝微光——树冠剪影因此有了衬底，远景层次更清楚。 */
 export function createSkyDome(): THREE.Mesh {
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uTop: { value: new THREE.Color(PALETTE.skyTop) }, uHorizon: { value: new THREE.Color(PALETTE.skyHorizon) } },
+    uniforms: { uTop: { value: new THREE.Color(PALETTE.skyTop) }, uHorizon: { value: new THREE.Color(PALETTE.skyHorizon) }, uSkyInv: { value: new THREE.Matrix3() } },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
-      uniform vec3 uTop, uHorizon; varying vec3 vDir;
+      uniform vec3 uTop, uHorizon; uniform mat3 uSkyInv; varying vec3 vDir;
       float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
       float n3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
@@ -101,14 +101,14 @@ export function createSkyDome(): THREE.Mesh {
         float t = clamp(vDir.y, 0.0, 1.0);
         vec3 col = mix(uTop, uHorizon, pow(1.0 - t, 3.4));
         // 银河：斜跨天空的一条宽光带，带暗尘埃缝与亮核团块，青蓝偏冷，贴近地平线渐隐
-        vec3 d = normalize(vDir);
+        vec3 d = uSkyInv * normalize(vDir);   // 随天球一起转动，和星星、行星同一层
         float dist = dot(d, normalize(vec3(0.75, 0.25, -0.15)));
         float warp = (fbm3(d * 3.0) - 0.5) * 0.22;
         float band = exp(-pow((dist + warp) / 0.2, 2.0));
         float core = exp(-pow((dist + warp) / 0.07, 2.0));
         float clump = smoothstep(0.35, 0.8, fbm3(d * 6.0 + 4.0));
         float dust = smoothstep(0.45, 0.7, fbm3(d * 9.0 + 11.0)) * band;
-        float fade = smoothstep(0.02, 0.28, d.y);
+        float fade = smoothstep(0.02, 0.28, vDir.y);
         vec3 mw = (vec3(0.10, 0.17, 0.28) * band * (0.5 + clump * 0.8) + vec3(0.28, 0.30, 0.38) * core * clump * 0.7) * (1.0 - dust * 0.75);
         col += mw * fade * 0.65;
         // 远日在右侧地平线下（方位 85°）：只让那一侧的地平线极淡地发亮，不变橙——暖光只属于火

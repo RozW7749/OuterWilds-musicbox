@@ -60,7 +60,8 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
   moon.position.set(25, 55, 40);
   scene.add(moon);
 
-  scene.add(createSkyDome());
+  const dome = createSkyDome();
+  scene.add(dome);
   scene.add(createTerrain());
   scene.add(createPebbles());
   scene.add(createForest());
@@ -101,8 +102,24 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
   const stars = createStars(pixelRatio);
   const planets = createPlanets();
   const skyGroup = new THREE.Group();
-  skyGroup.add(stars.points, planets.group, createAurora());
+  skyGroup.add(stars.points, planets.group);
   scene.add(skyGroup);
+  // 极光固定在北面天窗上方，只随机位一起上仰，不跟着歌单滚动偏航（否则锁定远处行星后极光会跑出画面）
+  const auroraGroup = new THREE.Group();
+  auroraGroup.add(createAurora());
+  scene.add(auroraGroup);
+  const skyInv = (dome.material as THREE.ShaderMaterial).uniforms.uSkyInv.value as THREE.Matrix3;
+  // 平滑阻尼：起步和收尾都柔和，替代原先「一开始就最快」的指数逼近
+  let scrollVel = 0;
+  const smoothDamp = (cur: number, goal: number, smooth: number, dt: number): number => {
+    const w = 2 / smooth, x = w * dt;
+    const e = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+    const ch = cur - goal, tmp = (scrollVel + w * ch) * dt;
+    scrollVel = (scrollVel - w * tmp) * e;
+    return goal + (ch + tmp) * e;
+  };
+  let holoK = 1;
+  let holoBase = 0.34;
 
   // 全息面板：升在收音机发射器上方，面朝播放机位
   scene.updateMatrixWorld(true);
@@ -263,9 +280,12 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
       nature.update(time);
       holo.update(time);
       const inPlayer = rig.view === 'player';
-      holo.group.visible = rig.view === 'main' || inPlayer;
-      const hs = holo.group.scale.x + ((inPlayer ? 1 : 0.34) - holo.group.scale.x) * Math.min(1, delta * 5);
-      holo.group.scale.setScalar(hs);
+      // 全息面板淡入淡出式缩放出现/消失，而不是机位一变就瞬间弹出
+      const showHolo = rig.view === 'main' || inPlayer;
+      holoK += ((showHolo ? 1 : 0) - holoK) * Math.min(1, delta * (showHolo ? 2.2 : 6));
+      holo.group.visible = holoK > 0.02;
+      holoBase += ((inPlayer ? 1 : 0.34) - holoBase) * Math.min(1, delta * 3);
+      holo.group.scale.setScalar(Math.max(0.001, holoBase * holoK * holoK));
       stars.update(time);
       // 行星悬停：边缘光增强 + 略微放大
       planets.planets.forEach((p, i) => {
@@ -282,9 +302,12 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
       } else {
         rig.update(delta, time, camera, skyGroup);
         const want = rig.view === 'playlist' ? scrollTarget : homeScroll;
-        scrollCur += (want - scrollCur) * Math.min(1, delta * (rig.view === 'playlist' ? 6 : 2.5));
+        scrollCur = smoothDamp(scrollCur, want, rig.view === 'playlist' ? 0.28 : 0.7, Math.min(delta, 0.05));
         skyGroup.rotation.y = THREE.MathUtils.degToRad(scrollCur);
       }
+      auroraGroup.rotation.x = skyGroup.rotation.x;
+      skyGroup.updateMatrix();
+      skyInv.setFromMatrix4(skyGroup.matrix).transpose();
       planets.update(time, camera, skyGroup);
       // —— 后期特效的输入 ——
       const flick = 1 + 0.09 * Math.sin(time * 11.3) * Math.sin(time * 4.1) + 0.05 * Math.sin(time * 23.7);
@@ -294,9 +317,9 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
       holoW.copy(holo.group.position).y += 0.9 * holo.group.scale.x;
       postFx.holo.set(holoW.x, holoW.y, holoW.z, inPlayer ? 1.4 : inMain ? 0.35 : 0);
       planets.planets[0].group.getWorldPosition(postFx.rayWorld);
-      postFx.rayStrength = THREE.MathUtils.lerp(postFx.rayStrength, inMain ? 2.2 : rig.view === 'playlist' ? 0.5 : 0, Math.min(1, delta * 3));
+      postFx.rayStrength = THREE.MathUtils.lerp(postFx.rayStrength, inMain ? 2.2 : rig.view === 'playlist' ? 0.5 : 0, Math.min(1, delta * 1.6));
       postFx.focus = camera.position.length() > 0 ? Math.hypot(camera.position.x, camera.position.y - 1, camera.position.z) : 10;
-      postFx.dof = THREE.MathUtils.lerp(postFx.dof, inMain ? 1 : 0, Math.min(1, delta * 4));
+      postFx.dof = THREE.MathUtils.lerp(postFx.dof, inMain ? 1 : 0, Math.min(1, delta * 1.8));
     },
     setPlaying: (p) => { playing = p || forcePlay; },
     setPlayer: holo.setState,
