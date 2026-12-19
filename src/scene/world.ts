@@ -118,14 +118,15 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
   // —— 机位 ——
   const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
   const views: Record<ViewId, View> = {
-    main: { pos: V(0.9, 1.7, 10.6), target: V(0.3, 2.7, -1.0), fov: 60, tilt: 0, drift: 0.25 },
+    main: { pos: V(0.9, 1.7, 10.6), target: V(0.3, 4.6, -1.0), fov: 60, tilt: 0, drift: 0.25 },
     player: { pos: playerPos, target: panelC.clone().add(V(0, -0.3, 0)), fov: 45, tilt: 0, drift: 0.03 },
     playlist: { pos: V(0.2, 1.2, 4.2), target: V(-3.7, 84.1, -51.6), fov: 66, tilt: THREE.MathUtils.degToRad(30), drift: 0.08 },
     comment: { pos: V(-2.6, 1.7, 4.0), target: V(-3.0, 0.5, 2.8), fov: 38, tilt: 0, drift: 0.03 },
   };
   const rig = new CameraRig(views);
   const events: WorldEvents = {};
-  rig.onChange = (id) => events.view?.(id);
+  let enterPlaylist: () => void = () => undefined;
+  rig.onChange = (id) => { if (id === 'playlist') enterPlaylist(); events.view?.(id); };
   const startView = params.get('view') as ViewId | null;
   rig.snap(startView && startView in views ? startView : 'main');
 
@@ -155,6 +156,14 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
     return Math.min(0, Math.min(...slotAz.slice(FIRST_VISIBLE)) + 42 - 8);
   };
   const nudge = (deg: number): void => { scrollTarget = THREE.MathUtils.clamp(scrollTarget + deg, minScroll(), 0); };
+  // 选定歌单后，天空停在那颗行星所在的位置（主视图 / 播放器里也保持），不再弹回默认
+  let homeScroll = scrollTarget;
+  enterPlaylist = () => { scrollTarget = homeScroll; };
+  const lockSkyTo =(index: number): void => {
+    const apparent = slotAz[index] + scrollTarget;
+    if (apparent < -32 || apparent > 38) scrollTarget = THREE.MathUtils.clamp(8 - slotAz[index], minScroll(), 0);
+    homeScroll = scrollTarget;
+  };
   let dragX: number | null = null;
   dom.addEventListener('pointerdown', (e) => { dragX = e.clientX; });
   dom.addEventListener('pointermove', (e) => {
@@ -187,7 +196,7 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
     const v = rig.view;
     if (t.kind === 'planet') {
       const has = t.index < playlistNames.length;
-      if (v === 'playlist') return has ? { label: playlistNames[t.index], run: () => { events.pickPlaylist?.(t.index); rig.go('player'); } } : { label: '尚无歌单', run: () => undefined };
+      if (v === 'playlist') return has ? { label: playlistNames[t.index], run: () => { lockSkyTo(t.index); events.pickPlaylist?.(t.index); rig.go('player'); } } : { label: '尚无歌单', run: () => undefined };
       return v === 'main' ? { label: '选歌单', run: () => rig.go('playlist') } : null;
     }
     if (t.kind === 'holo') {
@@ -272,7 +281,7 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
         camera.lookAt(debugCam[3], debugCam[4], debugCam[5]);
       } else {
         rig.update(delta, time, camera, skyGroup);
-        const want = rig.view === 'playlist' ? scrollTarget : 0;
+        const want = rig.view === 'playlist' ? scrollTarget : homeScroll;
         scrollCur += (want - scrollCur) * Math.min(1, delta * (rig.view === 'playlist' ? 6 : 2.5));
         skyGroup.rotation.y = THREE.MathUtils.degToRad(scrollCur);
       }

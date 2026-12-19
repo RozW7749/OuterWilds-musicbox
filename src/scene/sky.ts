@@ -92,9 +92,25 @@ export function createSkyDome(): THREE.Mesh {
       void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uTop, uHorizon; varying vec3 vDir;
+      float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+      float n3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
+                   mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }
+      float fbm3(vec3 p) { return n3(p) * 0.5 + n3(p * 2.1) * 0.27 + n3(p * 4.3) * 0.15 + n3(p * 8.7) * 0.08; }
       void main() {
         float t = clamp(vDir.y, 0.0, 1.0);
         vec3 col = mix(uTop, uHorizon, pow(1.0 - t, 3.4));
+        // 银河：斜跨天空的一条宽光带，带暗尘埃缝与亮核团块，青蓝偏冷，贴近地平线渐隐
+        vec3 d = normalize(vDir);
+        float dist = dot(d, normalize(vec3(0.75, 0.25, -0.15)));
+        float warp = (fbm3(d * 3.0) - 0.5) * 0.22;
+        float band = exp(-pow((dist + warp) / 0.2, 2.0));
+        float core = exp(-pow((dist + warp) / 0.07, 2.0));
+        float clump = smoothstep(0.35, 0.8, fbm3(d * 6.0 + 4.0));
+        float dust = smoothstep(0.45, 0.7, fbm3(d * 9.0 + 11.0)) * band;
+        float fade = smoothstep(0.02, 0.28, d.y);
+        vec3 mw = (vec3(0.10, 0.17, 0.28) * band * (0.5 + clump * 0.8) + vec3(0.28, 0.30, 0.38) * core * clump * 0.7) * (1.0 - dust * 0.75);
+        col += mw * fade * 0.65;
         // 远日在右侧地平线下（方位 85°）：只让那一侧的地平线极淡地发亮，不变橙——暖光只属于火
         col += pow(max(dot(normalize(vDir.xz), vec2(0.996, -0.087)), 0.0), 3.0) * pow(1.0 - t, 7.0) * vec3(0.05, 0.09, 0.12);
         gl_FragColor = vec4(col, 1.0);
