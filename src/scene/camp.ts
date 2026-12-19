@@ -245,7 +245,7 @@ export function createCampfire(): Campfire {
   });
 
   // 全场景唯一的主光源；衰减比物理平方反比缓，让光能舔到树干和树冠
-  const light = new THREE.PointLight(PALETTE.fire, 38, 80, 1.5);
+  const light = new THREE.PointLight(PALETTE.fire, 50, 80, 1.9);
   light.position.set(0, 1.7, 0);
   light.castShadow = true;
   light.shadow.mapSize.set(2048, 2048);
@@ -264,7 +264,7 @@ export function createCampfire(): Campfire {
     musicCur += (musicTarget - musicCur) * Math.min(1, dt * 9);
     const mk = musicCur;
     const f = 0.8 + 0.12 * Math.sin(t * 9.1) + 0.08 * Math.sin(t * 15.7 + 1.3) + 0.06 * Math.sin(t * 23.3 + 4.1);
-    light.intensity = 38 * f * (1 + fk * 0.9) * (0.5 + 0.5 * mk);
+    light.intensity = 50 * f * (1 + fk * 0.9) * (0.5 + 0.5 * mk);
     flameMats.forEach((m) => { m.uniforms.uTime.value = t; });
     flames.forEach((fl, i) => {
       const k = (0.92 + 0.16 * Math.sin(t * (7 + i * 2.3) + i * 2.1)) * (1 + fk * 0.55) * mk;

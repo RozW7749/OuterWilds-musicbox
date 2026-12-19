@@ -205,8 +205,8 @@ export function createRoast(): Roast {
     shownColor.copy(tmpC);
     // 自发光：随自身颜色（夜里也读得出来）+ 受热时的橙红辉光，焦炭时炭块内部透出暗红
     const glow = hot && holding ? 0.35 : 0.08;
-    mmMat.emissive.copy(tmpC).multiplyScalar(0.3).lerp(tmpC.set('#ff6a20'), glow * (c > 0.8 ? 0.8 : 0.4) + 0);
-    mmMat.emissiveIntensity = 0.3 + glow;
+    mmMat.emissive.copy(tmpC).multiplyScalar(0.62).lerp(tmpC.set('#ff6a20'), glow * (c > 0.8 ? 0.8 : 0.4) + 0);
+    mmMat.emissiveIntensity = 0.6 + glow;
     // 烤到焦炭还不收手：棉花糖着火，冒一小朵火苗
     const burning = present && holding && hot && c > 0.97;
     flame.visible = burning;

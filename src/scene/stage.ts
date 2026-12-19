@@ -20,6 +20,7 @@ const VignetteShader = {
       vec2 ca = (vUv - 0.5) * d * d * 0.012; // 边缘色散：红蓝通道向外错开一点点
       vec4 c = vec4(texture2D(tDiffuse, vUv + ca).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - ca).b, 1.0);
       c.rgb *= 1.0 - strength * smoothstep(0.35, 0.85, d);
+      c.rgb *= 1.0 - 0.28 * smoothstep(0.3, 0.0, vUv.y); // 画面底部再压暗一些：视线留在火光中央
       gl_FragColor = c;
     }`,
 };
@@ -34,7 +35,8 @@ const GradeShader = {
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
       float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-      c.rgb += vec3(-0.0004, 0.0006, 0.0024) * (1.0 - smoothstep(0.0, 0.25, l));
+      c.rgb += vec3(-0.0006, 0.0008, 0.0036) * (1.0 - smoothstep(0.0, 0.25, l)); // 暗部更冷更青
+      c.rgb = mix(vec3(l), c.rgb, 1.0 + 0.16 * smoothstep(0.02, 0.4, l)); // 中高光饱和度略提，火光更浓
       c.rgb *= mix(vec3(1.0), vec3(1.04, 1.0, 0.94), smoothstep(0.2, 1.0, l));
       gl_FragColor = c;
     }`,
@@ -234,7 +236,7 @@ export class Stage {
     this.composer.addPass(this.volume);
     this.composer.addPass(this.rays);
     this.composer.addPass(this.dof);
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.45, 0.6, 0.9);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.7, 0.88);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new ShaderPass(VignetteShader));
     this.composer.addPass(new ShaderPass(GradeShader));
