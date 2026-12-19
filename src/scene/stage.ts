@@ -203,6 +203,10 @@ export class Stage {
   private readonly rays: ShaderPass;
   private readonly callbacks: FrameCallback[] = [];
   private readonly clock = new THREE.Clock();
+  private basePr = 1;
+  private curPr = 1;
+  private frame = 0;
+  private slowFor = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly opts: StageOptions) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -210,6 +214,10 @@ export class Stage {
     this.renderer.setPixelRatio(pr);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // 阴影图隔帧重绘（篝火点光源是 6 面立方体阴影，最贵的一项）；场景里动的东西很少，肉眼看不出
+    this.renderer.shadowMap.autoUpdate = false;
+    this.basePr = pr;
+    this.curPr = pr;
     // ?tm=aces|agx|neutral 仅用于对比调试；默认值由美术审查选定
     const tm = new URLSearchParams(location.search).get('tm');
     this.renderer.toneMapping = tm === 'aces' ? THREE.ACESFilmicToneMapping
@@ -253,12 +261,32 @@ export class Stage {
   start(): void {
     this.renderer.setAnimationLoop(() => {
       const delta = this.clock.getDelta();
+      this.renderer.shadowMap.needsUpdate = this.opts.shot || (this.frame++ & 1) === 0;
+      if (!this.opts.shot) this.adaptResolution(delta);
       const time = this.opts.shot ? 12 : this.clock.elapsedTime;
       for (const fn of this.callbacks) fn(time, delta);
       this.grain.uniforms.uTime.value = time;
       this.updatePostFx(time);
       this.composer.render();
     });
+  }
+
+  /**
+   * 自适应分辨率：开场 5 秒后，连续约 2 秒低于 40fps 就把像素比降一档（最低 1）。
+   * 性能够用的机器不会触发，画面完全不变；只降不升，避免来回抖动。
+   */
+  private adaptResolution(delta: number): void {
+    if (this.clock.elapsedTime < 5 || delta <= 0 || delta > 0.5) return; // 加载期 / 切标签页回来的那一帧不算
+    this.slowFor = delta > 1 / 40 ? this.slowFor + delta : 0;
+    if (this.slowFor < 2) return;
+    this.slowFor = 0;
+    const steps = [this.basePr, 1.5, 1.25, 1].filter((v, i, arr) => v <= this.basePr && arr.indexOf(v) === i);
+    const next = steps[steps.indexOf(this.curPr) + 1];
+    if (next === undefined) return;
+    this.curPr = next;
+    this.renderer.setPixelRatio(next);
+    this.composer.setPixelRatio(next);
+    this.resize();
   }
 
   private readonly tmp = new THREE.Vector3();

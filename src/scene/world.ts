@@ -307,10 +307,20 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
   let lastInput = 0;
   let nowT = 0;
   const cursor = { x: -1, y: -1, on: false };
+  let hoverAt: [number, number] | null = null;
+  let hoverQueued = false;
   dom.addEventListener('pointermove', (e) => {
     lastInput = nowT; cursor.x = e.clientX; cursor.y = e.clientY; cursor.on = true;
     if (rig.view === 'roast') { setHover(null, 0, 0); return; }
-    setHover(pickAt(e.clientX, e.clientY), e.clientX, e.clientY);
+    // 射线拾取要遍历整个场景：同一帧内的多次移动只做最后一次
+    hoverAt = [e.clientX, e.clientY];
+    if (!hoverQueued) {
+      hoverQueued = true;
+      requestAnimationFrame(() => {
+        hoverQueued = false;
+        if (hoverAt && cursor.on && rig.view !== 'roast') setHover(pickAt(hoverAt[0], hoverAt[1]), hoverAt[0], hoverAt[1]);
+      });
+    }
   });
   dom.addEventListener('pointerdown', (e) => { lastInput = nowT; ambience.start(); if (rig.view === 'roast' && e.button === 0) roast.press(); });
   window.addEventListener('pointerup', () => roast.release());
