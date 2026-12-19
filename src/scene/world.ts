@@ -8,7 +8,7 @@ import { createUndergrowth } from './undergrowth';
 import { createCampfire, createFirewood } from './camp';
 import { createFireflies } from './critters';
 import { createRoast } from './roast';
-import { sfx } from '../sfx';
+import { sfx, ambience } from '../sfx';
 import { LANDMARKS } from './landmarks';
 import { createFireFx, createGroundMist } from './fx';
 import { windTime } from './foliage';
@@ -307,7 +307,7 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
     if (rig.view === 'roast') { setHover(null, 0, 0); return; }
     setHover(pickAt(e.clientX, e.clientY), e.clientX, e.clientY);
   });
-  dom.addEventListener('pointerdown', (e) => { lastInput = nowT; if (rig.view === 'roast' && e.button === 0) roast.press(); });
+  dom.addEventListener('pointerdown', (e) => { lastInput = nowT; ambience.start(); if (rig.view === 'roast' && e.button === 0) roast.press(); });
   window.addEventListener('pointerup', () => roast.release());
   window.addEventListener('blur', () => roast.release());
   dom.addEventListener('pointerleave', () => { cursor.on = false; setHover(null, 0, 0); });
@@ -323,6 +323,8 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
   });
   window.addEventListener('keydown', (e) => {
     lastInput = nowT;
+    ambience.start();
+    if (e.key === 'm' || e.key === 'M') ambience.toggle();
     if (e.key === 'Escape') rig.go('main');
     else if (rig.view === 'roast' && (e.key === 'e' || e.key === 'E')) roast.eat();
     else if (rig.view === 'playlist' && e.key === 'ArrowRight') nudge(-14);
@@ -345,6 +347,8 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
     update(time, delta) {
       nowT = time;
       campfire.update(time, delta);
+      ambience.setFire(campfire.flareK);
+      person.setMusic(campfire.musicK);
       firewood.update(time, delta);
       windTime.value = time;
       // 粒子大小的透视系数：视口像素高度 / (2·tan(fov/2))

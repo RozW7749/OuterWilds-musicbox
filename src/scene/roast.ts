@@ -85,6 +85,8 @@ export function createRoast(): Roast {
   asm.add(flame);
 
   const A = new THREE.Vector3(); // 握棍的手（来自人物的右手，相机坐标）
+  const CLOSE = new THREE.Vector3(0.17, -0.16, -0.52); // 待机时棉花糖停靠的位置：离自己近一些、在右下方
+  let settle = 0;
   const REST = new THREE.Vector3(); // 静止时的棉花糖位置（来自人物手里那根棍的顶端，相机坐标）
   const ARM_BACK = new THREE.Vector3(0.2, -0.62, 0.34); // 手 → 肘（相机坐标：右下方、靠近镜头）
   const elbow = new THREE.Vector3();
@@ -120,7 +122,7 @@ export function createRoast(): Roast {
     if (active) { showK = 1; group.visible = true; }
     else {
       holding = false; stopSizzle();
-      const busy = e > 0.03 || eatT >= 0 || swap !== 0;
+      const busy = e > 0.03 || eatT >= 0 || swap !== 0 || settle > 0.02;
       if (group.visible && !busy) { group.visible = false; showK = 0; e = 0; }
       if (!group.visible) return;
     }
@@ -136,6 +138,9 @@ export function createRoast(): Roast {
     camera.updateMatrixWorld();
     A.copy(handW); camera.worldToLocal(A);
     REST.copy(tipW); camera.worldToLocal(REST);
+    // 交接完成后，待机的棉花糖从人物手里的位置平滑拉近到自己面前；退出前先送回去再交还
+    settle += ((active ? 1 : 0) - settle) * Math.min(1, dt * 3.2);
+    REST.lerp(CLOSE, settle * settle * (3 - 2 * settle));
     over.copy(firePoint).applyMatrix4(camera.matrixWorldInverse).normalize().multiplyScalar(1.4);
     tip.lerpVectors(REST, over, ee);
     // 手持的细微晃动；伸到火上时热气让它微微颤

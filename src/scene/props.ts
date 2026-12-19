@@ -150,6 +150,8 @@ export interface Person {
   group: THREE.Group;
   update: (t: number) => void;
   play: (kind: PersonAction) => void;
+  /** 音乐强度系数（1 = 无音乐） */
+  setMusic: (k: number) => void;
   readonly busy: boolean;
   setMarshmallow: (color: THREE.Color, present: boolean) => void;
   setBodyVisible: (v: boolean) => void;
@@ -295,6 +297,7 @@ export function createPerson(): Person {
   // 待机小动作：抬头看天 / 打盹点头 / 晃晃棉花糖棍
   let act: { kind: PersonAction; t0: number; dur: number } | null = null;
   let now = 0;
+  let music = 1;
   const bump = (u: number, a: number, b: number): number => THREE.MathUtils.smoothstep(u, 0, a) * (1 - THREE.MathUtils.smoothstep(u, b, 1));
   const update = (t: number): void => {
     now = t;
@@ -316,6 +319,8 @@ export function createPerson(): Person {
         sy = 0.05 * Math.sin(u * Math.PI * 7 + 1) * bump(u, 0.1, 0.9);
       }
     }
+    // 听歌：随音乐的起伏轻轻点头（musicK 在 0.92–1.3 之间，1 为无音乐）
+    hx += Math.max(0, music - 1) * 0.12 * Math.sin(t * 5.2) ;
     head.rotation.x += (hx - head.rotation.x) * 0.2;
     head.rotation.y += (hy - head.rotation.y) * 0.2;
     stick.rotation.x += ((-0.32 + sx) - stick.rotation.x) * 0.3;
@@ -334,7 +339,8 @@ export function createPerson(): Person {
   /** 第一人称时：隐藏人物身体、棍子单独控制（棍子由第一人称的同一根接管） */
   const setBodyVisible = (v: boolean): void => { g.children.forEach((c) => { if (c !== stick) c.visible = v; }); };
   const setStickVisible = (v: boolean): void => { stick.visible = v; };
-  return { group: g, update, play, get busy() { return act !== null; }, setMarshmallow, setBodyVisible, setStickVisible, handAnchor, tipAnchor };
+  const setMusic = (k: number): void => { music = k; };
+  return { group: g, update, play, setMusic, get busy() { return act !== null; }, setMarshmallow, setBodyVisible, setStickVisible, handAnchor, tipAnchor };
 }
 
 /** 一箱立着的唱片（放在收音机旁）。 */

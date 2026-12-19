@@ -23,7 +23,7 @@ function ac(): AudioContext | null {
 }
 
 /** 带包络的音高：从 f0 滑到 f1，attack/decay 指数衰减。 */
-function tone(type: OscillatorType, f0: number, f1: number, t0: number, dur: number, gain: number, attack = 0.005): void {
+function tone(type: OscillatorType, f0: number, f1: number, t0: number, dur: number, gain: number, attack = 0.005, dest?: AudioNode): void {
   const c = ac(); if (!c || !master) return;
   const o = c.createOscillator();
   const g = c.createGain();
@@ -34,12 +34,12 @@ function tone(type: OscillatorType, f0: number, f1: number, t0: number, dur: num
   g.gain.setValueAtTime(0.0001, t);
   g.gain.linearRampToValueAtTime(gain, t + attack);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g); g.connect(master);
+  o.connect(g); g.connect(dest ?? master);
   o.start(t); o.stop(t + dur + 0.05);
 }
 
 /** 过滤后的噪声爆发：口感、碎裂、风声都靠它。 */
-function noise(filter: BiquadFilterType, f0: number, f1: number, q: number, t0: number, dur: number, gain: number, attack = 0.003): void {
+function noise(filter: BiquadFilterType, f0: number, f1: number, q: number, t0: number, dur: number, gain: number, attack = 0.003, dest?: AudioNode): void {
   const c = ac(); if (!c || !master || !noiseBuf) return;
   const s = c.createBufferSource();
   s.buffer = noiseBuf;
@@ -53,12 +53,68 @@ function noise(filter: BiquadFilterType, f0: number, f1: number, q: number, t0: 
   g.gain.setValueAtTime(0.0001, t);
   g.gain.linearRampToValueAtTime(gain, t + attack);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  s.connect(fl); fl.connect(g); g.connect(master);
+  s.connect(fl); fl.connect(g); g.connect(dest ?? master);
   s.start(t, Math.random()); s.stop(t + dur + 0.05);
 }
 
 /** 五声音阶（C 大调五声）：点蘑菇时按序弹出，怎么点都好听。 */
 const PENTA = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25];
+
+/** 环境声：很轻的风、远处的蟋蟀、篝火的噼啪。第一次交互后开始，按 M 开关。 */
+let ambBus: GainNode | null = null;
+let ambOn = false;
+let fireLevel = 0;
+export const ambience = {
+  start(): void {
+    if (ambBus) return;
+    const c = ac(); if (!c || !master || !noiseBuf) return;
+    ambBus = c.createGain();
+    ambBus.gain.value = 0;
+    ambBus.connect(master);
+    ambBus.gain.setTargetAtTime(1, c.currentTime, 1.5);
+    ambOn = true;
+    // 风：带通噪声，中心频率和音量被两个慢 LFO 缓缓推拉
+    const w = c.createBufferSource(); w.buffer = noiseBuf; w.loop = true;
+    const wf = c.createBiquadFilter(); wf.type = 'bandpass'; wf.frequency.value = 420; wf.Q.value = 0.6;
+    const wg = c.createGain(); wg.gain.value = 0.035;
+    const l1 = c.createOscillator(); l1.frequency.value = 0.07; const l1g = c.createGain(); l1g.gain.value = 180; l1.connect(l1g); l1g.connect(wf.frequency);
+    const l2 = c.createOscillator(); l2.frequency.value = 0.11; const l2g = c.createGain(); l2g.gain.value = 0.02; l2.connect(l2g); l2g.connect(wg.gain);
+    w.connect(wf); wf.connect(wg); wg.connect(ambBus);
+    w.start(); l1.start(); l2.start();
+    const bus = ambBus;
+    // 蟋蟀：隔几秒一串短促的高音颤鸣，两只音高略有不同
+    const chirp = (base: number): void => {
+      const n = 3 + Math.floor(Math.random() * 4);
+      for (let i = 0; i < n; i++) { tone('sine', base, base * 1.01, i * 0.075, 0.045, 0.008, 0.004, bus); }
+    };
+    const loop = (base: number, lo: number, hi: number): void => {
+      setTimeout(() => { if (ambOn) chirp(base); loop(base, lo, hi); }, (lo + Math.random() * (hi - lo)) * 1000);
+    };
+    loop(4300, 1.4, 4.2); loop(3900, 2.2, 6.5);
+    // 篝火噼啪：随火势（添柴时更密）随机爆几下
+    const crackle = (): void => {
+      setTimeout(() => {
+        if (ambOn && Math.random() < 0.45 + fireLevel * 0.5) {
+          const k = 0.015 + Math.random() * 0.04;
+          noise('highpass', 2200 + Math.random() * 3200, 1400, 0.8, 0, 0.02 + Math.random() * 0.03, k, 0.002, bus);
+          if (Math.random() < 0.25) tone('sine', 160 + Math.random() * 80, 80, 0, 0.05, k * 0.8, 0.002, bus);
+        }
+        crackle();
+      }, 90 + Math.random() * 260 * (1 - fireLevel * 0.6));
+    };
+    crackle();
+  },
+  /** 开 / 关环境声；返回切换后是否开着 */
+  toggle(): boolean {
+    const c = ac(); if (!c) return false;
+    if (!ambBus) { this.start(); return true; }
+    ambOn = !ambOn;
+    ambBus.gain.setTargetAtTime(ambOn ? 1 : 0, c.currentTime, 0.4);
+    return ambOn;
+  },
+  /** 火势（0..1，添柴后高）：噼啪更密 */
+  setFire(v: number): void { fireLevel = Math.min(1, Math.max(0, v)); },
+};
 
 export type EatState = 'raw' | 'golden' | 'charred';
 
