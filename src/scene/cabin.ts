@@ -9,6 +9,7 @@ import { makeBark, makeWoodPlank, makeBlanket, makeFabric } from './craft';
 import { createStump } from './props';
 import { stringLights } from './lights';
 import { createChimneySmoke } from './fx';
+import { createRoofGear } from './scrap';
 
 const W = 9.0; // 主屋长边（x）
 const D = 5.6; // 主屋短边（z）；正面在 +z 侧，朝向火堆
@@ -120,8 +121,8 @@ export function createCabin(): Cabin {
   const logGeo = new THREE.CylinderGeometry(LOG_R, LOG_R * 1.06, 1, 12, 1);
   logGeo.rotateZ(Math.PI / 2);
   const logBark = makeBark(31);
-  logBark.map.repeat.set(4, 1);
-  logBark.bump.repeat.set(4, 1);
+  logBark.map.repeat.set(3, 5);
+  logBark.bump.repeat.set(3, 5);
   const logs = new THREE.InstancedMesh(logGeo, new THREE.MeshLambertMaterial({ map: logBark.map, bumpMap: logBark.bump, bumpScale: 2.5, emissive: '#1a0f08' }), COURSES * 4);
   const dirtC = new THREE.Color('#3a2a22');
   let n = 0;
@@ -211,22 +212,9 @@ export function createCabin(): Cabin {
   const sheetA = box(1.8, 0.05, 2.3, sheetMat, -0.2, 0.19, -slope / 2 + 3.4 * rowH, front);
   sheetA.rotation.set(0.02, 0, 0.015);
   box(1.8, 0.05, 1.9, sheetMat, 1.5, 0.2, -slope / 2 + 3.9 * rowH, front).rotation.set(-0.02, 0, -0.01);
-  // 蓝色防水布 + 压布的石头
-  const tarpGeo = new THREE.PlaneGeometry(2.6, 2.0, 12, 8);
-  const tp = tarpGeo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < tp.count; i++) tp.setZ(i, 0.05 * Math.sin(tp.getX(i) * 5) * Math.cos(tp.getY(i) * 4) + 0.04);
-  tarpGeo.computeVertexNormals();
-  const tarp = new THREE.Mesh(tarpGeo, new THREE.MeshLambertMaterial({ color: '#3e7a8a', map: makeFabric(41), emissive: '#10262e', side: THREE.DoubleSide }));
-  tarp.rotation.x = -Math.PI / 2;
-  tarp.position.set(3.4, 0.22, -slope / 2 + 2.6 * rowH);
-  front.add(tarp);
-  for (const [tx, tz] of [[2.3, 1.7], [4.5, 1.7], [2.3, 3.5], [4.5, 3.5]]) {
-    const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.14, 0), new THREE.MeshLambertMaterial({ color: PALETTE.stone, flatShading: true }));
-    stone.position.set(tx, 0.3, -slope / 2 + tz * rowH);
-    stone.scale.y = 0.6;
-    front.add(stone);
-  }
-
+  // 屋顶上的供电与通讯设施：右半坡一排太阳能板（斜撑抬起朝向天空），脊线上一根天线桅杆（卫星锅、鞭状天线、红色信号灯、拉线）
+  const gear = createRoofGear(slope, rowH, PITCH);
+  front.add(gear.group);
   // 山墙：竖板
   const gableShape = new THREE.Shape();
   const gableRise = (D / 2) * Math.tan(PITCH);
@@ -629,5 +617,5 @@ export function createCabin(): Cabin {
   guidePole.position.set(baseB.x, (poleBw.y + baseB.y) / 2, baseB.z);
   root.add(shadowed(guidePole));
   root.add(stringLights(poleA, poleBw, 18, 0.7), stringLights(poleBw, poleCw, 8, 0.3));
-  return { group: root, update: (t, px) => smoke.update(t, px) };
+  return { group: root, update: (t, px) => { smoke.update(t, px); gear.update(t); } };
 }

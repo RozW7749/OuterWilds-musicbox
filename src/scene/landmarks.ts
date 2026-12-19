@@ -7,9 +7,9 @@ import * as THREE from 'three';
 export const LANDMARKS = {
   fire: new THREE.Vector3(0, 0, 0),
   /** 留声机（播放详情页的目标） */
-  gramophone: new THREE.Vector3(2.7, 0, 2.2),
+  gramophone: new THREE.Vector3(3.1, 0, 3.0),
   /** 笔记本（评语页的目标） */
-  notebook: new THREE.Vector3(-2.7, 0, 2.0),
+  notebook: new THREE.Vector3(-3.0, 0, 2.8),
   /** 小屋中心；小屋正面朝向火堆 */
   cabin: new THREE.Vector3(-10.6, 0, -9.0),
   /** 占位人物所坐的原木；人物始终正对火堆 */

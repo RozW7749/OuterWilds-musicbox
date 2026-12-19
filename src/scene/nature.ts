@@ -4,6 +4,7 @@ import { mulberry32 } from './noise';
 import { groundHeight } from './terrain';
 import { POND } from './landmarks';
 import { makeRock } from './rocks';
+import { makeBark } from './craft';
 
 /**
  * 夜里的自然造景（克制，只放在主画面的空隙里）：
@@ -243,6 +244,50 @@ function createMossBoulders(group: THREE.Group, spots: Array<[number, number, nu
   }
 }
 
+/** 倒伏的朽木：横在前景右侧，顶上长苔、侧面挂几朵琥珀色的小蘑菇，让前景有"景"。 */
+function createFallenLog(group: THREE.Group, x: number, z: number, yaw: number): void {
+  const bark = makeBark(77);
+  bark.map.repeat.set(2, 4);
+  bark.bump.repeat.set(2, 4);
+  const len = 2.8;
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, len, 12).rotateZ(Math.PI / 2), new THREE.MeshLambertMaterial({ map: bark.map, bumpMap: bark.bump, bumpScale: 2, color: '#8a6a50', emissive: '#1a110b' }));
+  g.add(body);
+  const mossMat = new THREE.MeshLambertMaterial({ color: PALETTE.moss, emissive: '#0c1608', flatShading: true });
+  for (const [mx, ms] of [[-0.9, 0.5], [0.2, 0.7], [1.0, 0.45]] as Array<[number, number]>) {
+    const mp = new THREE.Mesh(new THREE.SphereGeometry(0.3 * ms * 1.6, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), mossMat);
+    mp.scale.set(1.8, 0.5, 1);
+    mp.position.set(mx, 0.26, 0.02);
+    g.add(mp);
+  }
+  const cut = new THREE.Mesh(new THREE.CircleGeometry(0.36, 14), new THREE.MeshLambertMaterial({ color: '#9a7a56', emissive: '#22170d' }));
+  cut.rotation.y = Math.PI / 2;
+  cut.position.x = len / 2 + 0.005;
+  g.add(cut);
+  g.position.set(x, groundHeight(x, z) + 0.3, z);
+  g.rotation.y = yaw;
+  g.rotation.z = 0.04;
+  g.traverse((o) => { if (o instanceof THREE.Mesh) { o.castShadow = o.receiveShadow = true; } });
+  group.add(g);
+  const stemGeo = new THREE.CylinderGeometry(0.012, 0.018, 0.1, 5).translate(0, 0.05, 0);
+  const capGeo = new THREE.SphereGeometry(0.05, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2);
+  const capMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffb868').multiplyScalar(1.2), fog: false });
+  const stemMat = new THREE.MeshLambertMaterial({ color: '#c8b896', emissive: '#2a2418' });
+  for (let i = 0; i < 6; i++) {
+    const m = new THREE.Group();
+    const st = new THREE.Mesh(stemGeo, stemMat);
+    const cp = new THREE.Mesh(capGeo, capMat);
+    cp.position.y = 0.1; cp.raycast = () => undefined;
+    m.add(st, cp);
+    const a = 0.9 + rnd() * 0.7;
+    const px = (rnd() - 0.5) * len * 0.8;
+    m.position.set(px, Math.cos(a) * 0.33, Math.sin(a) * 0.33 * 1.0);
+    m.rotation.x = a - Math.PI / 2 + Math.PI;
+    m.scale.setScalar(0.9 + rnd() * 0.8);
+    g.add(m);
+  }
+}
+
 export function createNature(): Nature {
   const group = new THREE.Group();
   const uniforms = { uTime: { value: 0 } };
@@ -257,6 +302,7 @@ export function createNature(): Nature {
   ], caps);
   createMoonbloom(group, [[POND.x + 0.4, POND.z + 1.9, 9], [POND.x - 1.8, POND.z + 1.4, 6], [3.6, -4.5, 6], [-6.0, 4.6, 5]]);
   createFerns(group, [[POND.x - 2.9, POND.z + 0.4, 3], [POND.x + 0.8, POND.z - 2.0, 3], [-7.4, 2.2, 3], [5.6, 6.0, 2], [8.5, -1.5, 3], [-2.0, -7.0, 3], [3.0, -6.5, 3]]);
+  createFallenLog(group, 7.2, 3.6, 0.55);
   createMossBoulders(group, [[POND.x - 3.4, POND.z - 0.2, 0.8], [6.8, 3.4, 0.7], [1.8, -6.2, 0.9], [-8.8, 1.0, 0.65]]);
   return {
     group,

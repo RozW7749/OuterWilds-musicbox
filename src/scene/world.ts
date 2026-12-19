@@ -83,7 +83,7 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
   const radio = createRadio();
   scene.add(radio.group);
   scene.updateMatrixWorld(true);
-  scene.add(createScrapDecor(radio.group.position).group);
+  scene.add(createScrapDecor());
   const nature = createNature();
   scene.add(nature.group);
   cabin.group.add(createCabinScrap());
@@ -117,10 +117,10 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
   // —— 机位 ——
   const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
   const views: Record<ViewId, View> = {
-    main: { pos: V(0.7, 1.4, 8.7), target: V(0.3, 2.6, 0), fov: 60, tilt: 0, drift: 0.25 },
+    main: { pos: V(0.9, 1.7, 10.6), target: V(0.3, 2.7, -1.0), fov: 60, tilt: 0, drift: 0.25 },
     player: { pos: playerPos, target: panelC.clone().add(V(0, -0.3, 0)), fov: 45, tilt: 0, drift: 0.03 },
     playlist: { pos: V(0.2, 1.2, 4.2), target: V(-3.7, 84.1, -51.6), fov: 66, tilt: THREE.MathUtils.degToRad(30), drift: 0.08 },
-    comment: { pos: V(-2.3, 1.7, 3.2), target: V(-2.7, 0.5, 2.0), fov: 38, tilt: 0, drift: 0.03 },
+    comment: { pos: V(-2.6, 1.7, 4.0), target: V(-3.0, 0.5, 2.8), fov: 38, tilt: 0, drift: 0.03 },
   };
   const rig = new CameraRig(views);
   const events: WorldEvents = {};
