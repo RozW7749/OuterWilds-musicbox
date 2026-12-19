@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { sfx, type EatState, type Sizzle } from '../sfx';
-import { makeBark } from './craft';
 
 /**
  * 第一人称烤棉花糖。整套东西挂在相机下面（相机坐标系）：右下角伸出的一根长棍，棍头插着一颗棉花糖。
@@ -13,7 +12,12 @@ import { makeBark } from './craft';
 export interface Roast {
   group: THREE.Group;
   /** 每帧调用；active=当前机位是否为 roast */
-  update: (dt: number, t: number, active: boolean, camera: THREE.PerspectiveCamera, firePoint: THREE.Vector3) => void;
+  update: (dt: number, t: number, active: boolean, camera: THREE.PerspectiveCamera, firePoint: THREE.Vector3, handW: THREE.Vector3, tipW: THREE.Vector3) => void;
+  /** 当前棉花糖表面颜色 / 是否在棍上（回到主视角时，人物手里的那一颗据此显示） */
+  readonly color: THREE.Color;
+  readonly present: boolean;
+  /** 第一人称的棍子当前是否在画面里（此时人物手里的那根要隐藏） */
+  readonly shown: boolean;
   press: (instant?: boolean) => void;
   release: () => void;
   eat: () => void;
@@ -53,8 +57,7 @@ export function createRoast(): Roast {
   group.visible = false;
 
   // 棍子：一头在右下角画外，一头在棉花糖里；每帧按两端重新摆放
-  const bark = makeBark(41);
-  const stickMat = new THREE.MeshLambertMaterial({ map: bark.map, color: '#8a6a48', emissive: '#2a1a0e' });
+  const stickMat = new THREE.MeshLambertMaterial({ color: '#2a2420', emissive: '#2a2420', emissiveIntensity: 0.08 }); // 与人物手里那根同色同粗，交接时看不出换了
   const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.011, 1, 6).rotateX(Math.PI / 2), stickMat);
   const asm = new THREE.Group(); // 整套「棍 + 手套 + 棉花糖 + 火苗」：换新棍时整体滑出 / 滑入画面
   group.add(asm);
@@ -75,8 +78,9 @@ export function createRoast(): Roast {
   flame.raycast = () => undefined;
   asm.add(flame);
 
-  const A = new THREE.Vector3(0.34, -0.36, -0.42); // 手的位置
-  const REST = new THREE.Vector3(0.02, -0.1, -0.4); // 嘴边
+  const A = new THREE.Vector3(); // 握棍的手（来自人物的右手，相机坐标）
+  const REST = new THREE.Vector3(); // 静止时的棉花糖位置（来自人物手里那根棍的顶端，相机坐标）
+  const shownColor = new THREE.Color('#f4efe2');
   const SWAP_OFFSET = new THREE.Vector3(0.5, -0.65, 0.12); // 换棍时棍子滑出的方向（右下）
   const MOUTH = new THREE.Vector3(0, -0.075, -0.2); // 吃的时候送到这里
   const over = new THREE.Vector3();
@@ -100,15 +104,18 @@ export function createRoast(): Roast {
 
   const stopSizzle = (): void => { sizzle?.stop(); sizzle = null; };
 
-  const update: Roast['update'] = (dt, t, active, camera, firePoint) => {
+  const update: Roast['update'] = (dt, t, active, camera, firePoint, handW, tipW) => {
     dt = Math.min(dt, 0.05);
-    showK += ((active ? 1 : 0) - showK) * Math.min(1, dt * (active ? 4 : 6));
-    group.visible = showK > 0.02;
-    if (!active) {
-      holding = false; e = 0; stopSizzle();
+    // 进入：镜头到位的那一刻与人物手里的棍子无缝交接（两者位置、颜色一致）；
+    // 退出：先把棍子收回嘴边（或把吃 / 换棍的动作做完），再交还给人物手里的那一根
+    if (active) { showK = 1; group.visible = true; }
+    else {
+      holding = false; stopSizzle();
+      const busy = e > 0.03 || eatT >= 0 || swap !== 0;
+      if (group.visible && !busy) { group.visible = false; showK = 0; e = 0; }
       if (!group.visible) return;
     }
-    group.position.y = -(1 - showK) * 0.45;
+    group.position.y = 0;
 
     // 伸缩：按住 → 1，松开 → 0；吃的时候不能伸
     const goal = holding && present && eatT < 0 && swap === 0 ? 1 : 0;
@@ -118,6 +125,8 @@ export function createRoast(): Roast {
 
     // 视线方向上的"火焰上方"点
     camera.updateMatrixWorld();
+    A.copy(handW); camera.worldToLocal(A);
+    REST.copy(tipW); camera.worldToLocal(REST);
     over.copy(firePoint).applyMatrix4(camera.matrixWorldInverse).normalize().multiplyScalar(1.4);
     tip.lerpVectors(REST, over, ee);
     // 手持的细微晃动；伸到火上时热气让它微微颤
@@ -169,6 +178,7 @@ export function createRoast(): Roast {
     mm.scale.setScalar(scale * swell * 1.25);
     cookColor(c, tmpC);
     mmMat.color.copy(tmpC);
+    shownColor.copy(tmpC);
     // 自发光：随自身颜色（夜里也读得出来）+ 受热时的橙红辉光，焦炭时炭块内部透出暗红
     const glow = hot && holding ? 0.35 : 0.08;
     mmMat.emissive.copy(tmpC).multiplyScalar(0.3).lerp(tmpC.set('#ff6a20'), glow * (c > 0.8 ? 0.8 : 0.4) + 0);
@@ -197,5 +207,8 @@ export function createRoast(): Roast {
       sfx.eat(eatState);
     },
     get extend() { return e; },
+    get color() { return shownColor; },
+    get present() { return present; },
+    get shown() { return group.visible; },
   };
 }

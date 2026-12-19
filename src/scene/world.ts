@@ -332,6 +332,8 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
   const hoverK = new Map<number, number>();
   let nextIdle = 0;
   const roastAim = new THREE.Vector3();
+  const handW = new THREE.Vector3();
+  const tipW = new THREE.Vector3();
   const roastUp = new THREE.Vector3(0, 0.45, 0);
   const cursorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.3);
   const cursorHit = new THREE.Vector3();
@@ -357,8 +359,10 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
       }
       // 第一人称时人物隐藏（相机就在头盔里），镜头进入 1.3 米内才隐藏，离开后再显示
       const headW = person.group.position;
-      const nearHead = camera.position.distanceTo(headW) < 1.5;
-      person.group.visible = !nearHead;
+      const dHead = camera.position.distanceTo(headW);
+      person.setBodyVisible(dHead > 1.5);
+      // 镜头几乎到位（离最终位置 6 厘米内）才切到第一人称的棍子；那一刻两根完全重合
+      const roastOn = rig.view === 'roast' && dHead < 1.12;
       radio.update(time, playing);
       mobile.update(time);
       nature.update(time, delta);
@@ -401,7 +405,11 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
         curP = ray.ray.intersectPlane(cursorPlane, cursorHit);
       }
       fireflies.update(time, delta, (window.innerHeight * pixelRatio) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)), curP);
-      roast.update(delta, time, rig.view === 'roast' && nearHead, camera, roastAim.copy(fireHit.position).add(roastUp));
+      person.handAnchor.getWorldPosition(handW);
+      person.tipAnchor.getWorldPosition(tipW);
+      roast.update(delta, time, roastOn, camera, roastAim.copy(fireHit.position).add(roastUp), handW, tipW);
+      person.setStickVisible(!roast.shown);
+      person.setMarshmallow(roast.color, roast.present);
       planets.update(time, camera, skyGroup);
       // —— 后期特效的输入 ——
       const flick = 1 + 0.09 * Math.sin(time * 11.3) * Math.sin(time * 4.1) + 0.05 * Math.sin(time * 23.7);

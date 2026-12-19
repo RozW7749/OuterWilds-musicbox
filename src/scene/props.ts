@@ -151,6 +151,12 @@ export interface Person {
   update: (t: number) => void;
   play: (kind: PersonAction) => void;
   readonly busy: boolean;
+  setMarshmallow: (color: THREE.Color, present: boolean) => void;
+  setBodyVisible: (v: boolean) => void;
+  setStickVisible: (v: boolean) => void;
+  /** 握棍的手 / 棉花糖的位置（世界坐标用 getWorldPosition） */
+  handAnchor: THREE.Object3D;
+  tipAnchor: THREE.Object3D;
 }
 
 /**
@@ -262,13 +268,19 @@ export function createPerson(): Person {
     for (let i = 0; i < 3; i++) add(new THREE.CylinderGeometry(0.006, 0.006, 0.1, 5).rotateZ(Math.PI / 2), brass, x, ground + 0.155, 0.56 + i * 0.05);
   }
 
-  // 棍子 + 两颗棉花糖
-  const stick = add(new THREE.CylinderGeometry(0.008, 0.012, 2.5, 6).rotateX(Math.PI / 2), dark, 0.24, 0.41, 1.7);
-  const mallowMat = new THREE.MeshLambertMaterial({ color: '#f2ead8', emissive: '#6a3a10' });
-  for (const z of [1.16, 1.02]) {
-    const mallow = add(new THREE.SphereGeometry(0.06, 12, 10), mallowMat, 0, 0, z, stick);
-    mallow.scale.set(1, 1.15, 1);
-  }
+  // 棍子 + 一颗棉花糖：右手握着，斜斜朝前上方举在手边（不伸进火里）。
+  // 第一人称烤棉花糖时，视角里的棍子与棉花糖就是这一根——位置由 handAnchor / tipAnchor 提供。
+  const stick = new THREE.Group();
+  stick.position.set(hR.x, hR.y, hR.z);
+  stick.rotation.x = -0.32;
+  g.add(stick);
+  add(new THREE.CylinderGeometry(0.007, 0.012, 1.5, 6).rotateX(Math.PI / 2), dark, 0, 0, 0.45, stick);
+  const mallowMat = new THREE.MeshLambertMaterial({ color: '#f4efe2', emissive: '#f4efe2', emissiveIntensity: 0.38 });
+  const mallow = add(new THREE.CapsuleGeometry(0.045, 0.05, 6, 12).rotateX(Math.PI / 2), mallowMat, 0, 0, 1.15, stick);
+  const handAnchor = new THREE.Object3D();
+  const tipAnchor = new THREE.Object3D();
+  tipAnchor.position.set(0, 0, 1.15);
+  stick.add(handAnchor, tipAnchor);
 
   // 座椅毯：原木上的折叠毛毯
   add(new THREE.BoxGeometry(0.55, 0.035, 0.42), lit('#ffffff', 0.15, { map: makeBlanket() }), 0.0, -0.015, 0.02);
@@ -306,14 +318,23 @@ export function createPerson(): Person {
     }
     head.rotation.x += (hx - head.rotation.x) * 0.2;
     head.rotation.y += (hy - head.rotation.y) * 0.2;
-    stick.rotation.x += (sx - stick.rotation.x) * 0.3;
-    stick.position.y = 0.41 + 0.012 * Math.sin(t * 0.9) + sy;
+    stick.rotation.x += ((-0.32 + sx) - stick.rotation.x) * 0.3;
+    stick.position.y = hR.y + 0.012 * Math.sin(t * 0.9) + sy;
   };
   const play = (kind: PersonAction): void => {
     if (act) return;
     act = { kind, t0: now, dur: kind === 'lookUp' ? 4.2 : kind === 'nod' ? 4.6 : 2.4 };
   };
-  return { group: g, update, play, get busy() { return act !== null; } };
+  /** 手上的棉花糖随第一人称里烤出来的颜色变化；没有（吃掉了、换棍中）就隐藏 */
+  const setMarshmallow = (color: THREE.Color, present: boolean): void => {
+    mallow.visible = present;
+    mallowMat.color.copy(color);
+    mallowMat.emissive.copy(color).multiplyScalar(0.3);
+  };
+  /** 第一人称时：隐藏人物身体、棍子单独控制（棍子由第一人称的同一根接管） */
+  const setBodyVisible = (v: boolean): void => { g.children.forEach((c) => { if (c !== stick) c.visible = v; }); };
+  const setStickVisible = (v: boolean): void => { stick.visible = v; };
+  return { group: g, update, play, get busy() { return act !== null; }, setMarshmallow, setBodyVisible, setStickVisible, handAnchor, tipAnchor };
 }
 
 /** 一箱立着的唱片（放在收音机旁）。 */
