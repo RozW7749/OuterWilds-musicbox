@@ -10,13 +10,34 @@ import { makeBark } from './craft';
  * 夜里的自然造景（克制，只放在主画面的空隙里）：
  * 一汪映着星光的小水塘（岸边石圈、芦苇、睡莲叶）、几丛会发光的蘑菇和月光花、蕨丛、长着苔的圆石。
  */
-export interface Nature { group: THREE.Group; update: (t: number) => void }
+export interface ShroomCluster {
+  /** 不可见的拾取球 */
+  hit: THREE.Mesh;
+  caps: THREE.Mesh[];
+  mat: THREE.MeshBasicMaterial;
+  base: THREE.Color;
+  glow: THREE.Mesh;
+  pulse: number;
+  /** 世界坐标中心（萤火虫被吸引时用） */
+  center: THREE.Vector3;
+}
+export interface Nature {
+  group: THREE.Group;
+  update: (t: number, dt: number) => void;
+  shrooms: ShroomCluster[];
+  /** 池塘的不可见拾取面，uv 即水面圆盘坐标 */
+  pondHit: THREE.Mesh;
+  /** 在水面圆盘 uv 处激起一圈涟漪 */
+  ripple: (uv: THREE.Vector2) => void;
+  /** 让某簇蘑菇亮一下 */
+  pulse: (i: number) => void;
+}
 
 const rnd = mulberry32(9917);
 
 function pondWaterY(): number { return groundHeight(POND.x, POND.z) + 0.15; }
 
-function createPond(group: THREE.Group, uniforms: { uTime: { value: number } }): void {
+function createPond(group: THREE.Group, uniforms: { uTime: { value: number }; uRip: { value: THREE.Vector3[] } }): THREE.Mesh {
   const y = pondWaterY();
   const geo = new THREE.CircleGeometry(1, 48);
   const mat = new THREE.ShaderMaterial({
@@ -25,7 +46,7 @@ function createPond(group: THREE.Group, uniforms: { uTime: { value: number } }):
     depthWrite: false,
     vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime; varying vec2 vUv;
+      uniform float uTime; uniform vec3 uRip[4]; varying vec2 vUv;
       float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       void main() {
         vec2 q = vUv * 2.0 - 1.0;
@@ -44,6 +65,17 @@ function createPond(group: THREE.Group, uniforms: { uTime: { value: number } }):
         col += vec3(0.05, 0.1, 0.12) * pow(rip, 8.0) * smoothstep(0.9, 0.2, r) * 0.6;
         // 靠火堆一侧（局部 +x 方向）泛一点暖色倒影
         col += vec3(0.35, 0.16, 0.05) * smoothstep(0.1, 0.9, q.x) * 0.35 * (0.8 + 0.2 * sin(uTime * 3.0 + q.y * 9.0));
+        // 点击激起的涟漪：以米为单位的圆环向外扩散并衰减
+        for (int i = 0; i < 4; i++) {
+          vec3 rp = uRip[i];
+          float age = uTime - rp.z;
+          if (age > 0.0 && age < 4.5) {
+            float d = length((q - rp.xy) * vec2(2.46, 1.46));
+            float fade = 1.0 - age / 4.5;
+            col += vec3(0.32, 0.5, 0.56) * exp(-pow((d - age * 0.9) * 5.0, 2.0)) * fade * 0.9;
+            col += vec3(0.16, 0.28, 0.33) * exp(-pow((d - age * 0.6) * 7.0, 2.0)) * fade * 0.6;
+          }
+        }
         gl_FragColor = vec4(col, edge * 0.94);
       }`,
   });
@@ -54,6 +86,12 @@ function createPond(group: THREE.Group, uniforms: { uTime: { value: number } }):
   water.renderOrder = 2;
   water.raycast = () => undefined;
   group.add(water);
+  const hit = new THREE.Mesh(geo, new THREE.MeshBasicMaterial());
+  hit.visible = false;
+  hit.rotation.copy(water.rotation);
+  hit.scale.copy(water.scale);
+  hit.position.copy(water.position);
+  group.add(hit);
 
   // 岸边石圈
   const rockGeo = makeRock(911, 1);
@@ -111,10 +149,12 @@ function createPond(group: THREE.Group, uniforms: { uTime: { value: number } }):
     }
   }
   group.add(reeds);
+  return hit;
 }
 
 /** 发光蘑菇丛：茎 + 半球伞盖，伞盖自发光（会触发辉光）；颜色在青绿和琥珀之间。 */
-function createGlowShrooms(group: THREE.Group, clusters: Array<[number, number, number]>, lights: THREE.Mesh[]): void {
+function createGlowShrooms(group: THREE.Group, clusters: Array<[number, number, number]>, lights: THREE.Mesh[]): ShroomCluster[] {
+  const out: ShroomCluster[] = [];
   const stemGeo = new THREE.CylinderGeometry(0.018, 0.026, 1, 6).translate(0, 0.5, 0);
   const capGeo = new THREE.SphereGeometry(1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2);
   const stemMat = new THREE.MeshLambertMaterial({ color: '#b8c4b0', emissive: '#2a342a' });
@@ -122,6 +162,7 @@ function createGlowShrooms(group: THREE.Group, clusters: Array<[number, number, 
     const teal = rnd() < 0.7;
     const capCol = new THREE.Color(teal ? '#5fe0c8' : '#ffb868').multiplyScalar(teal ? 1.25 : 1.15);
     const capMat = new THREE.MeshBasicMaterial({ color: capCol, fog: false });
+    const myCaps: THREE.Mesh[] = [];
     for (let i = 0; i < n; i++) {
       const a = rnd() * 6.28; const r = rnd() * 0.45;
       const x = cx + Math.cos(a) * r; const z = cz + Math.sin(a) * r;
@@ -138,6 +179,7 @@ function createGlowShrooms(group: THREE.Group, clusters: Array<[number, number, 
       g.rotation.set((rnd() - 0.5) * 0.4, 0, (rnd() - 0.5) * 0.4);
       cap.raycast = () => undefined;
       lights.push(cap);
+      myCaps.push(cap);
       group.add(g);
     }
     // 地面上一圈淡淡的光晕（加性）
@@ -153,7 +195,13 @@ function createGlowShrooms(group: THREE.Group, clusters: Array<[number, number, 
     glow.position.set(cx, groundHeight(cx, cz) + 0.03, cz);
     glow.raycast = () => undefined;
     group.add(glow);
+    const hit = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 6), new THREE.MeshBasicMaterial());
+    hit.visible = false;
+    hit.position.set(cx, groundHeight(cx, cz) + 0.15, cz);
+    group.add(hit);
+    out.push({ hit, caps: myCaps, mat: capMat, base: capCol.clone(), glow, pulse: 0, center: hit.position.clone() });
   }
+  return out;
 }
 
 /** 月光花：细茎顶端一朵小小的蓝白色发光花。 */
@@ -290,10 +338,12 @@ function createFallenLog(group: THREE.Group, x: number, z: number, yaw: number):
 
 export function createNature(): Nature {
   const group = new THREE.Group();
-  const uniforms = { uTime: { value: 0 } };
-  createPond(group, uniforms);
+  const uniforms = { uTime: { value: 0 }, uRip: { value: [0, 1, 2, 3].map(() => new THREE.Vector3(0, 0, -100)) } };
+  const pondHit = createPond(group, uniforms);
+  let ripN = 0;
+  let now = 0;
   const caps: THREE.Mesh[] = [];
-  createGlowShrooms(group, [
+  const shrooms = createGlowShrooms(group, [
     [POND.x + 2.4, POND.z + 1.0, 7],
     [POND.x - 2.3, POND.z - 0.6, 5],
     [-7.8, -4.0, 5],
@@ -306,10 +356,22 @@ export function createNature(): Nature {
   createMossBoulders(group, [[POND.x - 3.4, POND.z - 0.2, 0.8], [6.8, 3.4, 0.7], [1.8, -6.2, 0.9], [-8.8, 1.0, 0.65]]);
   return {
     group,
-    update: (t) => {
+    shrooms,
+    pondHit,
+    ripple: (uv) => { uniforms.uRip.value[ripN++ % 4].set(uv.x * 2 - 1, uv.y * 2 - 1, now); },
+    pulse: (i) => { if (shrooms[i]) shrooms[i].pulse = 1; },
+    update: (t, dt) => {
+      now = t;
       uniforms.uTime.value = t;
       // 蘑菇伞盖缓慢"呼吸"
       caps.forEach((c, i) => { c.scale.y = (c.scale.x * 0.7) * (1 + Math.sin(t * 0.8 + i) * 0.04); });
+      // 被点到的蘑菇丛：亮度冲高再缓缓回落，地面光晕随之涨一下
+      for (const s of shrooms) {
+        if (s.pulse <= 0.001) { if (s.pulse !== 0) { s.pulse = 0; s.mat.color.copy(s.base); s.glow.scale.setScalar(1); } continue; }
+        s.pulse = Math.max(0, s.pulse - dt * 0.9);
+        s.mat.color.copy(s.base).multiplyScalar(1 + s.pulse * 1.6);
+        s.glow.scale.setScalar(1 + s.pulse * 0.7);
+      }
     },
   };
 }

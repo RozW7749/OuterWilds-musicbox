@@ -25,6 +25,9 @@ const PORCH = 0.32; // 门廊台面高度
 export interface Cabin {
   group: THREE.Group;
   update: (time: number, pxPerMeter: number) => void;
+  /** 窗灯：点击拾取面与开关（返回切换后是否亮着） */
+  windowHit: THREE.Mesh;
+  toggleWindow: () => boolean;
 }
 
 const canvasTex = (w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, repeat?: [number, number]): THREE.CanvasTexture => {
@@ -325,6 +328,13 @@ export function createCabin(): Cabin {
   const pane = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), new THREE.MeshBasicMaterial({ map: makeWindowGlowTexture(), color: new THREE.Color(1.5, 1.5, 1.5), fog: false }));
   pane.position.z = 0.06;
   win.add(pane);
+  const paneMat = pane.material as THREE.MeshBasicMaterial;
+  const windowHit = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.5), new THREE.MeshBasicMaterial());
+  windowHit.visible = false;
+  windowHit.position.z = 0.12;
+  win.add(windowHit);
+  let winOn = true;
+  let winK = 1;
   box(1.0, 0.05, 0.04, lambert(PALETTE.woodDark), 0, 0, 0.08, win);
   box(0.05, 1.0, 0.04, lambert(PALETTE.woodDark), 0, 0, 0.08, win);
   box(1.45, 0.08, 0.22, lambert(PALETTE.wood), 0, -0.66, 0.11, win);
@@ -618,5 +628,18 @@ export function createCabin(): Cabin {
   guidePole.position.set(baseB.x, (poleBw.y + baseB.y) / 2, baseB.z);
   root.add(shadowed(guidePole));
   root.add(stringLights(poleA, poleBw, 18, 0.7), stringLights(poleBw, poleCw, 8, 0.3));
-  return { group: root, update: (t, px) => { smoke.update(t, px); gear.update(t); } };
+  let lastT = 0;
+  return {
+    group: root,
+    windowHit,
+    toggleWindow: () => { winOn = !winOn; return winOn; },
+    update: (t, px) => {
+      smoke.update(t, px); gear.update(t);
+      // 窗灯开关：灯丝式的渐亮渐灭，亮着时有极轻微的电压闪烁
+      const dt = Math.min(0.1, t - lastT); lastT = t;
+      winK += ((winOn ? 1 : 0) - winK) * Math.min(1, dt * (winOn ? 7 : 5));
+      const flick = winOn ? 1 + 0.025 * Math.sin(t * 17) : 1;
+      paneMat.color.setScalar(0.04 + 1.46 * winK * flick);
+    },
+  };
 }

@@ -142,10 +142,11 @@ function wireViewUi(world: World): void {
   const hint = el('div', { className: 'hint' });
   document.body.append(tip, back, hint);
   const hints: Record<ViewId, string> = {
-    main: '点击 收音机 · 笔记本 · 天上的行星  ·  空格 播放/暂停  ·  ← → 切歌',
+    main: '点击 收音机 · 笔记本 · 篝火 · 天上的行星  ·  空格 播放/暂停  ·  ← → 切歌',
     player: 'PLAYER · 点击全息面板上的按钮与进度条  —  Esc 返回',
     get playlist() { return world.hasMore ? 'SELECT · 点击行星选歌单  ·  左右拖动 / 滚轮 / ← → 浏览更多  —  Esc 返回' : 'SELECT · 点击一颗行星选择歌单  —  Esc 返回'; },
-    comment: 'LOG · 点曲目换歌  —  Esc 返回',
+    comment: 'LOG · 点曲目换歌 · 点右侧星星标记喜欢  —  Esc 返回',
+    roast: 'ROAST · 按住左键伸向火堆 · 松开收回 · 收回后按 E 吃掉  —  Esc 返回',
   };
   const apply = (id: ViewId): void => { document.body.dataset.view = id; hint.textContent = hints[id]; };
   apply(world.view);

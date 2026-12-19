@@ -123,7 +123,10 @@ function createEmberBed(): THREE.Mesh {
  * 营地中心：石圈 + 炭化木柴 + 分层火舌 + 炭床 + 会闪烁的暖色点光源。
  * 火星与烟由 fx.ts 的粒子负责。
  */
-export function createCampfire(): { group: THREE.Group; update: (t: number) => void } {
+export interface Campfire { group: THREE.Group; update: (t: number, dt?: number) => void; /** 添柴后火势蹿高一阵再回落 */ flare: () => void; readonly flareK: number }
+
+export function createCampfire(): Campfire {
+  let flare = 0;
   const group = new THREE.Group();
   const rand = mulberry32(WORLD.seed + 4);
   group.position.y = groundHeight(0, 0);
@@ -251,13 +254,17 @@ export function createCampfire(): { group: THREE.Group; update: (t: number) => v
   light.shadow.normalBias = 0.05;
   group.add(light);
 
-  const update = (t: number): void => {
+  let lastT = 0;
+  const update = (t: number, dt = t - lastT): void => {
+    lastT = t;
+    flare = Math.max(0, flare - Math.min(dt, 0.1) * 0.45);
+    const fk = flare * flare * (3 - 2 * flare);
     const f = 0.8 + 0.12 * Math.sin(t * 9.1) + 0.08 * Math.sin(t * 15.7 + 1.3) + 0.06 * Math.sin(t * 23.3 + 4.1);
-    light.intensity = 38 * f;
+    light.intensity = 38 * f * (1 + fk * 0.9);
     flameMats.forEach((m) => { m.uniforms.uTime.value = t; });
     flames.forEach((fl, i) => {
-      const k = 0.92 + 0.16 * Math.sin(t * (7 + i * 2.3) + i * 2.1);
-      fl.scale.set(1, k, 1);
+      const k = (0.92 + 0.16 * Math.sin(t * (7 + i * 2.3) + i * 2.1)) * (1 + fk * 0.55);
+      fl.scale.set(1 + fk * 0.2, k, 1 + fk * 0.2);
     });
     (bed.material as THREE.ShaderMaterial).uniforms.uTime.value = t;
     logMat.emissiveIntensity = 0.9 * (0.85 + 0.3 * f);
@@ -267,5 +274,87 @@ export function createCampfire(): { group: THREE.Group; update: (t: number) => v
     }
     if (coals.instanceColor) coals.instanceColor.needsUpdate = true;
   };
-  return { group, update };
+  return { group, update, flare: () => { flare = 1; }, get flareK() { return flare; } };
+}
+
+/**
+ * 火边的柴堆：几根劈好的木柴叠成小垛，最上面一根可以被「扔」进火里（点击触发）。
+ * 扔出去的木柴走一道抛物线、边飞边转，落进火堆后消失，过几秒新的一根又摆回垛上。
+ */
+export interface Firewood { group: THREE.Group; update: (t: number, dt: number) => void; toss: (onLand: () => void) => void; readonly busy: boolean }
+export function createFirewood(x: number, z: number): Firewood {
+  const group = new THREE.Group();
+  const bark = makeBark(23);
+  const mat = new THREE.MeshLambertMaterial({ map: bark.map, bumpMap: bark.bump, bumpScale: 1.2, color: '#9a7656', emissive: '#22150c' });
+  const endMat = new THREE.MeshLambertMaterial({ color: '#8a6a48', emissive: '#150c06' });
+  const geo = new THREE.CylinderGeometry(0.09, 0.1, 0.8, 8).rotateZ(Math.PI / 2);
+  const cap = new THREE.CircleGeometry(0.09, 8).rotateY(Math.PI / 2);
+  const mk = (): THREE.Group => {
+    const l = new THREE.Group();
+    l.add(new THREE.Mesh(geo, mat));
+    const e1 = new THREE.Mesh(cap, endMat); e1.position.x = 0.401;
+    const e2 = new THREE.Mesh(cap, endMat); e2.position.x = -0.401; e2.rotation.y = Math.PI;
+    l.add(e1, e2);
+    l.traverse((o) => { if (o instanceof THREE.Mesh) { o.castShadow = o.receiveShadow = true; } });
+    return l;
+  };
+  const gy = groundHeight(x, z);
+  // 底层 3 根，中层 2 根，所有木柴沿同一方向、略有错落
+  const spots: Array<[number, number, number, number]> = [[0, 0.1, -0.2, 0.05], [0.03, 0.1, 0, -0.04], [-0.02, 0.1, 0.2, 0.08], [0.02, 0.27, -0.1, -0.06], [-0.03, 0.27, 0.1, 0.04]];
+  for (const [dx, y, dz, yaw] of spots) {
+    const l = mk();
+    l.position.set(dx, y, dz);
+    l.rotation.y = yaw;
+    group.add(l);
+  }
+  const spare = mk();
+  const home = new THREE.Vector3(0.0, 0.43, 0.0);
+  spare.position.copy(home);
+  spare.rotation.y = 0.1;
+  group.add(spare);
+  // 拾取用的大包围盒（不可见）
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.8, 0.9), new THREE.MeshBasicMaterial());
+  hit.visible = false;
+  hit.position.y = 0.3;
+  group.add(hit);
+  group.position.set(x, gy, z);
+  group.rotation.y = Math.atan2(-x, -z) + 0.25; // 木柴大致沿「绕火堆切线」的方向摆，侧面朝向镜头
+  // 抛物线：局部坐标 → 世界火堆
+  let phase = 0; // 0 空闲；0..1 飞行；>1 等待复位
+  let cb: (() => void) | null = null;
+  const from = new THREE.Vector3();
+  const to = new THREE.Vector3();
+  const tmp = new THREE.Vector3();
+  const FLIGHT = 0.75;
+  let timer = 0;
+  const toss = (onLand: () => void): void => {
+    if (phase !== 0) return;
+    group.updateMatrixWorld(true);
+    from.copy(home);
+    to.copy(group.worldToLocal(new THREE.Vector3(0, groundHeight(0, 0) + 0.45, 0)));
+    cb = onLand;
+    phase = 0.0001;
+    timer = 0;
+  };
+  const update = (_t: number, dt: number): void => {
+    if (phase === 0) return;
+    timer += dt;
+    if (timer < FLIGHT) {
+      const u = timer / FLIGHT;
+      tmp.lerpVectors(from, to, u);
+      tmp.y += Math.sin(u * Math.PI) * 1.6;
+      spare.position.copy(tmp);
+      spare.rotation.set(u * 3.2, 0.1 + u * 2.4, u * 5.0);
+    } else if (timer < FLIGHT + 2.6) {
+      if (cb) { const f = cb; cb = null; spare.visible = false; f(); }
+    } else {
+      // 复位：新的一根摆回垛上
+      spare.visible = true;
+      spare.position.copy(home);
+      spare.rotation.set(0, 0.1, 0);
+      phase = 0;
+    }
+  };
+  group.userData.hit = hit;
+  return { group, update, toss, get busy() { return phase !== 0; } };
 }

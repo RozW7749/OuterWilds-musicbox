@@ -145,9 +145,12 @@ function limb(a: THREE.Vector3, b: THREE.Vector3, r: number, mat: THREE.Material
   return mesh;
 }
 
+export type PersonAction = 'lookUp' | 'nod' | 'wave';
 export interface Person {
   group: THREE.Group;
   update: (t: number) => void;
+  play: (kind: PersonAction) => void;
+  readonly busy: boolean;
 }
 
 /**
@@ -277,12 +280,40 @@ export function createPerson(): Person {
   shadowed(g);
   visor.castShadow = false;
 
+  // 待机小动作：抬头看天 / 打盹点头 / 晃晃棉花糖棍
+  let act: { kind: PersonAction; t0: number; dur: number } | null = null;
+  let now = 0;
+  const bump = (u: number, a: number, b: number): number => THREE.MathUtils.smoothstep(u, 0, a) * (1 - THREE.MathUtils.smoothstep(u, b, 1));
   const update = (t: number): void => {
+    now = t;
     torso.scale.y = 1 + 0.006 * Math.sin(t * 1.6);
-    head.rotation.y = 0.12 * Math.sin(t * 0.31);
-    stick.position.y = 0.41 + 0.012 * Math.sin(t * 0.9);
+    let hx = 0; let hy = 0.12 * Math.sin(t * 0.31); let sx = 0; let sy = 0;
+    if (act) {
+      const u = (t - act.t0) / act.dur;
+      if (u >= 1) act = null;
+      else if (act.kind === 'lookUp') {
+        hx = -0.62 * bump(u, 0.18, 0.78);
+        hy = hy * (1 - bump(u, 0.18, 0.78)) - 0.15 * bump(u, 0.18, 0.78);
+      } else if (act.kind === 'nod') {
+        // 慢慢低头 → 猛地惊醒抬起 → 晃晃脑袋
+        const droop = u < 0.62 ? THREE.MathUtils.smoothstep(u, 0, 0.62) : 1 - THREE.MathUtils.smoothstep(u, 0.62, 0.7);
+        hx = 0.42 * droop + (u > 0.7 && u < 0.9 ? -0.1 * Math.sin((u - 0.7) / 0.2 * Math.PI) : 0);
+        if (u > 0.72) hy += 0.3 * Math.sin((u - 0.72) * 40) * (1 - u) * 1.5;
+      } else {
+        sx = 0.18 * Math.sin(u * Math.PI * 7) * bump(u, 0.1, 0.9);
+        sy = 0.05 * Math.sin(u * Math.PI * 7 + 1) * bump(u, 0.1, 0.9);
+      }
+    }
+    head.rotation.x += (hx - head.rotation.x) * 0.2;
+    head.rotation.y += (hy - head.rotation.y) * 0.2;
+    stick.rotation.x += (sx - stick.rotation.x) * 0.3;
+    stick.position.y = 0.41 + 0.012 * Math.sin(t * 0.9) + sy;
   };
-  return { group: g, update };
+  const play = (kind: PersonAction): void => {
+    if (act) return;
+    act = { kind, t0: now, dur: kind === 'lookUp' ? 4.2 : kind === 'nod' ? 4.6 : 2.4 };
+  };
+  return { group: g, update, play, get busy() { return act !== null; } };
 }
 
 /** 一箱立着的唱片（放在收音机旁）。 */
@@ -343,6 +374,8 @@ export interface Notebook {
   setLog: (log: NotebookLog) => void;
   trackAt: (uv: THREE.Vector2) => number;
   setHoverRow: (i: number) => void;
+  starHit: (uv: THREE.Vector2) => boolean;
+  toggleStar: (uv: THREE.Vector2) => boolean;
 }
 
 /**
@@ -430,6 +463,11 @@ export function createNotebook(): Notebook {
     return lines;
   };
 
+  // 星标：存在 localStorage 里，下次打开还在
+  const STAR_KEY = 'musicbox.stars';
+  const stars = new Set<string>();
+  try { for (const k of JSON.parse(localStorage.getItem(STAR_KEY) ?? '[]') as string[]) stars.add(k); } catch { /* 忽略损坏的存档 */ }
+  const starKey = (log: NotebookLog, i: number): string => `${log.playlist}|${log.tracks[i]?.title ?? i}`;
   const ROW0 = 130;
   const ROWH = 62;
   const ROWS = 7;
@@ -457,8 +495,16 @@ export function createNotebook(): Notebook {
       ctx.globalAlpha = on ? 1 : 0.7;
       ctx.font = on ? `600 ${font(40)}` : font(38);
       let label = `${on ? '▸' : String(i + 1).padStart(2, ' ')}  ${t.title}`;
-      while (ctx.measureText(label).width > 410 && label.length > 4) label = label.slice(0, -2) + '…';
+      while (ctx.measureText(label).width > 350 && label.length > 4) label = label.slice(0, -2) + '…';
       ctx.fillText(label, 70, y);
+      // 页边的星标：标过的是实心金星，没标的是淡淡的空心星
+      const starred = stars.has(starKey(log, i));
+      ctx.save();
+      ctx.globalAlpha = starred ? 1 : 0.28;
+      ctx.font = font(40);
+      ctx.fillStyle = starred ? '#b0741a' : ink;
+      ctx.fillText(starred ? '★' : '☆', 452, y);
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
     // 右页：评语
@@ -479,6 +525,19 @@ export function createNotebook(): Notebook {
     const first = Math.max(0, Math.min(lastLog.index - 3, lastLog.tracks.length - ROWS));
     return first + k < lastLog.tracks.length ? first + k : -1;
   };
+  /** uv 是否落在某一行的星标上 */
+  const starHit = (uv: THREE.Vector2): boolean => uv.x * 1024 >= 436 && uv.x * 1024 <= 492 && trackAt(uv) >= 0;
+  /** 切换该行的星标，返回切换后是否标星 */
+  const toggleStar = (uv: THREE.Vector2): boolean => {
+    const i = trackAt(uv);
+    if (i < 0) return false;
+    const k = starKey(lastLog, i);
+    const on = !stars.has(k);
+    if (on) stars.add(k); else stars.delete(k);
+    try { localStorage.setItem(STAR_KEY, JSON.stringify([...stars])); } catch { /* 存储不可用则只在本次有效 */ }
+    setLog(lastLog);
+    return on;
+  };
   const setHoverRow = (i: number): void => {
     const first = Math.max(0, Math.min(lastLog.index - 3, lastLog.tracks.length - ROWS));
     const k = i < 0 ? -1 : i - first;
@@ -491,5 +550,5 @@ export function createNotebook(): Notebook {
   g.rotation.y = Math.atan2(-x, -z); // 阅读面（局部 +z）朝向火堆一侧：像是坐在火边的人会翻看的，而不是摆给镜头看的
   shadowed(g);
   text.castShadow = false;
-  return { group: g, text, setLog, trackAt, setHoverRow };
+  return { group: g, text, setLog, trackAt, setHoverRow, starHit, toggleStar };
 }

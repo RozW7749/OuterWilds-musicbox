@@ -173,3 +173,67 @@ export function createAurora(): THREE.Mesh {
   mesh.onBeforeRender = () => { mat.uniforms.uTime.value = performance.now() / 1000; };
   return mesh;
 }
+/**
+ * 流星：很少出现（平均 40 秒左右一颗），从天空上部斜着划过，拖一条渐隐的细尾。
+ * 固定在世界坐标里（不随天球转动）。每次出现会回调 onSpawn，人物据此抬头看一眼。
+ */
+export interface Meteors { mesh: THREE.Mesh; update: (t: number, camPos: THREE.Vector3) => void; spawn: () => void }
+export function createMeteors(onSpawn: (az: number) => void, first = 14): Meteors {
+  const R = 800;
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(4 * 3);
+  const alpha = new Float32Array([1, 1, 0, 0]);
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1));
+  geo.setIndex([0, 1, 2, 1, 3, 2]);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide,
+    uniforms: { uK: { value: 0 } },
+    vertexShader: /* glsl */ `attribute float aAlpha; varying float vA; void main() { vA = aAlpha; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `uniform float uK; varying float vA; void main() { gl_FragColor = vec4(vec3(0.82, 0.92, 1.0) * vA * uK * 1.6, vA * uK); }`,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  mesh.renderOrder = -5;
+  mesh.raycast = () => undefined;
+  let az0 = 0; let el0 = 0; let dAz = 0; let dEl = 0; let t0 = -1; let dur = 1;
+  let nextAt = first;
+  let force = false;
+  const dir = (az: number, el: number, out: THREE.Vector3): THREE.Vector3 =>
+    out.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).multiplyScalar(R);
+  const a = new THREE.Vector3(); const b = new THREE.Vector3(); const side = new THREE.Vector3(); const view = new THREE.Vector3();
+  const start = (t: number): void => {
+    az0 = THREE.MathUtils.degToRad(-55 + Math.random() * 90);
+    el0 = THREE.MathUtils.degToRad(28 + Math.random() * 28);
+    const ang = THREE.MathUtils.degToRad(15 + Math.random() * 40);
+    const len = THREE.MathUtils.degToRad(22 + Math.random() * 16);
+    const sgn = Math.random() < 0.5 ? -1 : 1;
+    dAz = Math.cos(ang) * len * sgn; dEl = -Math.sin(ang) * len;
+    dur = 0.7 + Math.random() * 0.4;
+    t0 = t;
+    onSpawn(az0);
+  };
+  return {
+    mesh,
+    spawn: () => { force = true; },
+    update(t, camPos) {
+      if (t0 < 0 && (t >= nextAt || force)) { force = false; start(t); }
+      if (t0 < 0) { mesh.visible = false; return; }
+      const u = (t - t0) / dur;
+      if (u >= 1.25) { t0 = -1; mesh.visible = false; nextAt = t + 28 + Math.random() * 55; return; }
+      mesh.visible = true;
+      const head = Math.min(1, u); const tail = Math.max(0, u - 0.28);
+      dir(az0 + dAz * head, el0 + dEl * head, a);
+      dir(az0 + dAz * tail, el0 + dEl * tail, b);
+      view.copy(a).sub(camPos);
+      side.copy(a).sub(b).cross(view).normalize().multiplyScalar(2.2);
+      const w = 0.5;
+      pos.set([a.x + side.x * w, a.y + side.y * w, a.z + side.z * w, a.x - side.x * w, a.y - side.y * w, a.z - side.z * w,
+        b.x, b.y, b.z, b.x, b.y, b.z]);
+      geo.attributes.position.needsUpdate = true;
+      // 头部亮、尾部渐隐；整体淡入淡出
+      mat.uniforms.uK.value = Math.sin(Math.min(1, Math.max(0, u / 1.25)) * Math.PI) ** 0.5;
+    },
+  };
+}

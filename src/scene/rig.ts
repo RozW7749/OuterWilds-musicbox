@@ -8,7 +8,7 @@ import * as THREE from 'three';
  *  comment  评语：俯视笔记本
  * 位置、目标点、视场角和天球倾角一起用缓动曲线插值，所以每一次切换都是一个连贯的运镜，而不是跳切。
  */
-export type ViewId = 'main' | 'player' | 'playlist' | 'comment';
+export type ViewId = 'main' | 'player' | 'playlist' | 'comment' | 'roast';
 
 export interface View {
   pos: THREE.Vector3;

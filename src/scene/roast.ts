@@ -1,0 +1,196 @@
+import * as THREE from 'three';
+import { sfx, type EatState, type Sizzle } from '../sfx';
+import { makeBark } from './craft';
+
+/**
+ * 第一人称烤棉花糖。整套东西挂在相机下面（相机坐标系）：右下角伸出的一根长棍，棍头插着一颗棉花糖。
+ *  - 按住左键：棍子伸向火堆，棉花糖悬在火焰上方，逐渐从白色烤成金黄、再烤成焦炭（连续渐变）
+ *  - 松开左键：收回到嘴边，颜色停在收回时的那一刻（不再继续烤）
+ *  - 收回后按 E：吃掉，按当时的烤制程度（生 / 金黄 / 焦炭）播放对应的一组音效，随后递来一颗新的
+ * 视觉上的取巧：伸出时棉花糖沿"相机→火焰"的视线停在约 1.4 米处（而不是真去到 3 米外的火堆里），
+ * 这样它在屏幕上恰好盖在火舌上方，又足够大、看得清颜色。
+ */
+export interface Roast {
+  group: THREE.Group;
+  /** 每帧调用；active=当前机位是否为 roast */
+  update: (dt: number, t: number, active: boolean, camera: THREE.PerspectiveCamera, firePoint: THREE.Vector3) => void;
+  press: (instant?: boolean) => void;
+  release: () => void;
+  eat: () => void;
+  /** 调试：直接设定烤制程度 */
+  setCook: (v: number) => void;
+  /** 0..1，伸出程度 */
+  readonly extend: number;
+}
+
+// 烤制程度 c(0..1) → 表面颜色：奶白 → 淡黄 → 金黄 → 焦褐 → 炭黑
+const STOPS: Array<[number, string]> = [[0, '#f4efe2'], [0.22, '#f0e0bd'], [0.46, '#d9a650'], [0.68, '#9a5c24'], [0.86, '#40240f'], [1, '#151110']];
+const stopCols = STOPS.map(([, c]) => new THREE.Color(c));
+function cookColor(c: number, out: THREE.Color): THREE.Color {
+  for (let i = 1; i < STOPS.length; i++) {
+    if (c <= STOPS[i][0]) {
+      const k = (c - STOPS[i - 1][0]) / (STOPS[i][0] - STOPS[i - 1][0]);
+      return out.copy(stopCols[i - 1]).lerp(stopCols[i], k * k * (3 - 2 * k));
+    }
+  }
+  return out.copy(stopCols[STOPS.length - 1]);
+}
+
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+
+function flameTex():THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d')!;
+  const g = x.createRadialGradient(32, 40, 2, 32, 36, 30);
+  g.addColorStop(0, 'rgba(255,240,180,1)'); g.addColorStop(0.35, 'rgba(255,150,40,0.7)'); g.addColorStop(1, 'rgba(255,80,10,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+
+export function createRoast(): Roast {
+  const group = new THREE.Group();
+  group.visible = false;
+
+  // 棍子：一头在右下角画外，一头在棉花糖里；每帧按两端重新摆放
+  const bark = makeBark(41);
+  const stickMat = new THREE.MeshLambertMaterial({ map: bark.map, color: '#8a6a48', emissive: '#2a1a0e' });
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.011, 1, 6).rotateX(Math.PI / 2), stickMat);
+  group.add(stick);
+  // 握棍的手套
+  const glove = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), new THREE.MeshLambertMaterial({ color: '#5a4030', emissive: '#1a0f08' }));
+  glove.scale.set(1, 0.9, 1.5);
+  group.add(glove);
+
+  // 棉花糖：圆柱形的小软垫（胶囊近似），轴线沿棍子方向
+  const mmMat = new THREE.MeshLambertMaterial({ color: '#f4efe2', emissive: '#f4efe2', emissiveIntensity: 0.28 });
+  const mm = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.04, 6, 12).rotateX(Math.PI / 2), mmMat);
+  mm.add(body);
+  group.add(mm);
+  const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTex(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+  flame.visible = false;
+  flame.raycast = () => undefined;
+  group.add(flame);
+
+  const A = new THREE.Vector3(0.34, -0.36, -0.42); // 手的位置
+  const REST = new THREE.Vector3(0.02, -0.1, -0.4); // 嘴边
+  const MOUTH = new THREE.Vector3(0, -0.075, -0.2); // 吃的时候送到这里
+  const over = new THREE.Vector3();
+  const tip = new THREE.Vector3();
+  const dirV = new THREE.Vector3();
+  const handle = new THREE.Vector3();
+  const mid = new THREE.Vector3();
+  const tmpC = new THREE.Color();
+
+  let holding = false;
+  let e = 0; // 伸出程度
+  let c = 0; // 烤制程度
+  let present = true;
+  let eatT = -1; // ≥0 吃的动画进行中
+  let regrow = -1; // ≥0 新棉花糖长出来
+  let wait = 0;
+  let showK = 0;
+  let sizzle: Sizzle | null = null;
+  let eatState: EatState = 'raw';
+
+  const stopSizzle = (): void => { sizzle?.stop(); sizzle = null; };
+
+  const update: Roast['update'] = (dt, t, active, camera, firePoint) => {
+    dt = Math.min(dt, 0.05);
+    showK += ((active ? 1 : 0) - showK) * Math.min(1, dt * (active ? 2.2 : 6));
+    group.visible = showK > 0.02;
+    if (!active) {
+      holding = false; e = 0; stopSizzle();
+      if (!group.visible) return;
+    }
+    group.position.y = -(1 - showK) * 0.45;
+
+    // 伸缩：按住 → 1，松开 → 0；吃的时候不能伸
+    const goal = holding && present && eatT < 0 ? 1 : 0;
+    e += (goal - e) * Math.min(1, dt * (goal > e ? 3.2 : 4.5));
+    if (Math.abs(goal - e) < 0.002) e = goal;
+    const ee = e * e * (3 - 2 * e);
+
+    // 视线方向上的"火焰上方"点
+    camera.updateMatrixWorld();
+    over.copy(firePoint).applyMatrix4(camera.matrixWorldInverse).normalize().multiplyScalar(1.4);
+    tip.lerpVectors(REST, over, ee);
+    // 手持的细微晃动；伸到火上时热气让它微微颤
+    const hot = e > 0.9;
+    tip.x += Math.sin(t * 1.3) * 0.004 + (hot ? Math.sin(t * 7.1) * 0.003 : 0);
+    tip.y += Math.sin(t * 1.7) * 0.004 + (hot ? Math.sin(t * 9.3) * 0.003 : 0);
+
+    // 烤：只有伸到火上才升温；颜色是 c 的连续函数，松手后 c 不再变
+    if (present && hot && holding) {
+      c = Math.min(1, c + dt / (c < 0.46 ? 5.0 : c < 0.8 ? 4.2 : 3.0));
+    }
+    // 嘴边的"吃"动画 / 新糖长出来
+    let scale = 1;
+    if (eatT >= 0) {
+      eatT += dt / 0.55;
+      const k = Math.min(1, eatT);
+      tip.lerp(MOUTH, k * k * (3 - 2 * k));
+      scale = 1 - 0.85 * Math.max(0, (k - 0.35) / 0.65);
+      if (eatT >= 1) { eatT = -1; present = false; wait = 1.0; }
+    } else if (!present) {
+      wait -= dt;
+      if (wait <= 0) { present = true; c = 0; regrow = 0; sfx.fresh(); }
+    }
+    if (regrow >= 0) { regrow += dt / 0.6; scale = Math.min(1, regrow); scale = 1 - (1 - scale) * (1 - scale); if (regrow >= 1) regrow = -1; }
+
+    // 滋滋声：伸在火上时才有，越焦越尖
+    if (active && present && hot && holding) {
+      if (!sizzle) sizzle = sfx.sizzle();
+      sizzle.set(0.25 + 0.75 * c);
+    } else stopSizzle();
+
+    // —— 摆放：棍子（手 → 棉花糖，向后延伸到画面外）——
+    dirV.copy(tip).sub(A).normalize();
+    handle.copy(A).addScaledVector(dirV, -0.65);
+    const end = tip.clone().addScaledVector(dirV, 0.05);
+    mid.copy(handle).add(end).multiplyScalar(0.5);
+    stick.position.copy(mid);
+    stick.scale.z = handle.distanceTo(end);
+    stick.quaternion.setFromUnitVectors(Z_AXIS, dirV);
+    glove.position.copy(A);
+    glove.quaternion.copy(stick.quaternion);
+
+    // 棉花糖：位置、朝向、颜色、受热膨胀/焦后收缩
+    mm.visible = present && scale > 0.01;
+    mm.position.copy(tip);
+    mm.quaternion.copy(stick.quaternion);
+    const swell = 1 + 0.1 * Math.sin(Math.min(1, c / 0.55) * Math.PI * 0.5) - 0.12 * THREE.MathUtils.smoothstep(c, 0.7, 1);
+    mm.scale.setScalar(scale * swell * 1.25);
+    cookColor(c, tmpC);
+    mmMat.color.copy(tmpC);
+    // 自发光：随自身颜色（夜里也读得出来）+ 受热时的橙红辉光，焦炭时炭块内部透出暗红
+    const glow = hot && holding ? 0.35 : 0.08;
+    mmMat.emissive.copy(tmpC).multiplyScalar(0.3).lerp(tmpC.set('#ff6a20'), glow * (c > 0.8 ? 0.8 : 0.4) + 0);
+    mmMat.emissiveIntensity = 0.3 + glow;
+    // 烤到焦炭还不收手：棉花糖着火，冒一小朵火苗
+    const burning = present && holding && hot && c > 0.97;
+    flame.visible = burning;
+    if (burning) {
+      flame.position.copy(tip).add(new THREE.Vector3(0, 0.05, 0));
+      const f = 0.11 + 0.025 * Math.sin(t * 17) + 0.015 * Math.sin(t * 29);
+      flame.scale.set(f, f * 1.5, 1);
+    }
+    eatState = c < 0.3 ? 'raw' : c < 0.72 ? 'golden' : 'charred';
+  };
+
+  return {
+    group,
+    update,
+    press: (instant = false) => { holding = true; if (instant) e = 1; },
+    setCook: (v) => { c = v; },
+    release: () => { holding = false; },
+    eat: () => {
+      // 只有缩回到嘴边、手里有糖、没在吃的时候才能吃
+      if (!present || eatT >= 0 || regrow >= 0 || e > 0.12 || showK < 0.9) return;
+      eatT = 0;
+      sfx.eat(eatState);
+    },
+    get extend() { return e; },
+  };
+}
