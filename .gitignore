@@ -7,3 +7,6 @@ public/music/*
 public/covers/*
 !public/music/README.md
 !public/covers/README.md
+
+# 本地测试音乐
+musicc/

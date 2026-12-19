@@ -50,12 +50,12 @@ li.active button { color: var(--warm); border-color: var(--line); }
 .ken { margin-left: 4px; font-size: 10px; letter-spacing: 0.2em; color: var(--dim); opacity: 0.8; }
 .krow.back { pointer-events: auto; cursor: pointer; transition: background 0.2s, transform 0.2s; }
 .krow.back:hover { background: linear-gradient(90deg, rgba(255, 170, 80, 0.28), rgba(10, 14, 26, 0)); transform: translateX(3px); }
-.tip { position: fixed; z-index: 5; pointer-events: none; padding: 6px 14px 6px 12px; font-size: 14px; letter-spacing: 0.14em;
+.tip { position: fixed; z-index: 5; pointer-events: none; padding: 3px 10px 3px 8px; font-size: 12px; letter-spacing: 0.1em;
   background: linear-gradient(180deg, rgba(20, 28, 48, 0.9), rgba(10, 14, 26, 0.9)); color: #ffe2b0;
   border: 1px solid rgba(255, 200, 130, 0.45); border-left: 3px solid #ffb868; border-radius: 3px;
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.55), 0 0 14px rgba(255, 170, 80, 0.16); text-shadow: 0 0 8px rgba(255, 170, 80, 0.4);
-  transform: translate(16px, -34px); opacity: 0; transition: opacity 0.15s; white-space: nowrap; }
-.tip::before { content: '◆'; font-size: 8px; margin-right: 8px; vertical-align: 2px; color: #ffb868; }
+  transform: translate(14px, -28px); opacity: 0; transition: opacity 0.15s; white-space: nowrap; }
+.tip::before { content: '◆'; font-size: 6px; margin-right: 6px; vertical-align: 2px; color: #ffb868; }
 .tip.on { opacity: 1; }
 #app { transition: opacity 0.4s; }
 /* 场景可用时，播放界面完全由场景承担（全息面板 / 笔记本 / 行星），DOM 面板仅作 WebGL 失败时的后备 */

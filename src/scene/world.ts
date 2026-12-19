@@ -277,19 +277,20 @@ export function buildWorld(scene: THREE.Scene, camera: THREE.PerspectiveCamera, 
       return v === 'main' ? { label: '拨一下', quiet: true, run: () => { nature.pulse(i); sfx.chime(chimeN++); fireflies.attract(nature.shrooms[i].center); } } : null;
     }
     if (t.kind === 'notebook') {
-      if (v === 'main') return { label: '笔记本 · 曲目与评语', run: () => rig.go('comment') };
+      if (v === 'main') return { label: '笔记本', run: () => rig.go('comment') };
       if (v !== 'comment' || p.object !== notebook.text || !p.uv) return null;
       if (notebook.starHit(p.uv)) { const uv = p.uv; return { label: '标星 ★', quiet: true, run: () => sfx.star(notebook.toggleStar(uv)) }; }
       const row = notebook.trackAt(p.uv);
       return row >= 0 ? { label: '翻到这首', run: () => events.pickTrack?.(row) } : null;
     }
-    return v === 'main' ? { label: '收音机 · 播放器', run: () => rig.go('player') } : null;
+    return v === 'main' ? { label: '播放器', run: () => rig.go('player') } : null;
   };
-  /** 主视角下，画面上半部（全息光束以上）没点到任何物体 = 点天空，进选歌单 */
+  /** 主视角下，画面中间偏上的一块天空没点到任何物体 = 点天空，进选歌单 */
   const skyAt = (p: Pick | null, clientX: number, clientY: number): boolean => {
     if (p || rig.view !== 'main' || (clientX === 0 && clientY === 0)) return false; // (0,0) 是「清除悬停」的约定值
     const r = dom.getBoundingClientRect();
-    return (clientY - r.top) / r.height < 0.5;
+    const fx = (clientX - r.left) / r.width;
+    return (clientY - r.top) / r.height < 0.38 && fx > 0.25 && fx < 0.75; // 只认屏幕中间偏上的一块天空
   };
   let hovered: Target | null = null;
   const setHover = (p: Pick | null, x: number, y: number): void => {

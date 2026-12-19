@@ -36,7 +36,7 @@ const REGIONS: Array<{ id: HoloId; label: string; x: number; y: number; w: numbe
   { id: 'toggle', label: '播放 / 暂停', x: COL + 88, y: 424, w: 80, h: 56 },
   { id: 'next', label: '下一首', x: COL + 176, y: 424, w: 80, h: 56 },
   { id: 'seek', label: '进度', x: COL, y: 346, w: COLW, h: 40 },
-  { id: 'volume', label: '音量', x: 744, y: 436, w: 240, h: 32 },
+  { id: 'volume', label: '音量', x: 776, y: 436, w: 208, h: 32 },
 ];
 
 const CYAN = '#9fe8e0';
@@ -50,6 +50,8 @@ function parseLyrics(src: string | undefined): { timed: boolean; lines: LyricLin
   let timed = false;
   for (const raw of src.split(/\r?\n/)) {
     const m = /^\s*\[(\d+):(\d+(?:\.\d+)?)\](.*)$/.exec(raw);
+    // 网易云等来源会把「作词/作曲」写成 JSON 行（{"t":0,"c":[...]}），不是歌词，直接丢掉
+    if (/^s*{.*}s*$/.test(raw)) continue;
     if (m) { timed = true; lines.push({ t: Number(m[1]) * 60 + Number(m[2]), text: m[3].trim() }); }
     else if (raw.trim()) lines.push({ t: -1, text: raw.trim() });
   }
@@ -136,7 +138,7 @@ export function createHologram(): Hologram {
     ctx.beginPath(); ctx.moveTo(380, 56); ctx.lineTo(380, 480); ctx.stroke();
     for (let y = 56; y <= 480; y += 53) { ctx.fillRect(377, y - 1, 6, 2); }
     ctx.globalAlpha = 0.16;
-    for (let x = COL; x <= COL + COLW; x += 32) for (let y = 200; y <= 336; y += 34) ctx.fillRect(x - 1, y - 1, 2.5, 2.5);
+    for (let x = COL; x <= COL + COLW; x += 32) for (let y = 197; y <= 333; y += 34) ctx.fillRect(x - 1, y - 1, 2.5, 2.5);
     // 音频条：只用来装饰，高度随播放秒数起伏
     ctx.globalAlpha = state.playing ? 0.75 : 0.3;
     const sec = Math.floor(state.current);
@@ -177,7 +179,7 @@ export function createHologram(): Hologram {
 
     // ── 歌词区 y200–336：带时间戳则围绕当前句滚动；纯文本显示前 4 行；没有就标「纯音乐」 ──
     if (lyrics.lines.length === 0) {
-      label('♪  纯音乐  ·  INSTRUMENTAL', COL, 262, 'left', 0.6);
+      label('♪  纯音乐  ·  INSTRUMENTAL', COL, 270, 'left', 0.6);
     } else {
       let active = 0;
       if (lyrics.timed) for (let i = 0; i < lyrics.lines.length; i++) if (lyrics.lines[i].t <= state.current) active = i;
@@ -189,7 +191,7 @@ export function createHologram(): Hologram {
         ctx.fillStyle = isActive ? AMBER : CYAN;
         ctx.globalAlpha = isActive ? 1 : 0.6;
         fit(line.text, COLW, isActive ? 30 : 24, isActive ? '600' : '400');
-        ctx.fillText(line.text, COL, 226 + k * 38);
+        ctx.fillText(line.text, COL, 220 + k * 36);
       }
       ctx.globalAlpha = 1;
     }
@@ -220,10 +222,16 @@ export function createHologram(): Hologram {
     });
     btn('next', COL + 176, (c) => { ctx.fillRect(c + 10, 440, 4, 24); ctx.beginPath(); ctx.moveTo(c - 14, 440); ctx.lineTo(c + 8, 452); ctx.lineTo(c - 14, 464); ctx.fill(); });
 
-    label('VOL', 664, 458);
-    ctx.fillStyle = 'rgba(159,232,224,0.25)'; ctx.fillRect(744, 449, 240, 6);
-    ctx.fillStyle = hover === 'volume' ? AMBER : CYAN; ctx.fillRect(744, 449, 240 * state.volume, 6);
-    ctx.fillStyle = AMBER; ctx.beginPath(); ctx.arc(744 + 240 * state.volume, 452, hover === 'volume' ? 9 : 6, 0, 6.3); ctx.fill();
+    // 喇叭图标紧贴音量条左端（与右侧音量条成组，和左边的播放键拉开距离）
+    ctx.fillStyle = hover === 'volume' ? AMBER : CYAN; ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 2.5; ctx.globalAlpha = 0.9;
+    ctx.beginPath(); ctx.moveTo(738, 446); ctx.lineTo(746, 446); ctx.lineTo(756, 438); ctx.lineTo(756, 466); ctx.lineTo(746, 458); ctx.lineTo(738, 458); ctx.closePath(); ctx.fill();
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(756, 452, 8, -0.9, 0.9); ctx.stroke();
+    ctx.beginPath(); ctx.arc(756, 452, 15, -0.9, 0.9); ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(159,232,224,0.25)'; ctx.fillRect(776, 449, 208, 6);
+    ctx.fillStyle = hover === 'volume' ? AMBER : CYAN; ctx.fillRect(776, 449, 208 * state.volume, 6);
+    ctx.fillStyle = AMBER; ctx.beginPath(); ctx.arc(776 + 208 * state.volume, 452, hover === 'volume' ? 9 : 6, 0, 6.3); ctx.fill();
     tex.needsUpdate = true;
   };
 
