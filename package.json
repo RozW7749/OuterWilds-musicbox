@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --open",
+    "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "import-music": "node tools/import-music.mjs",
     "preview": "vite preview --open"
